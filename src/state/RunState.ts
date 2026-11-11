@@ -5,12 +5,24 @@
  * meters, upgrades and run statistics. Scenes drive it; tests exercise it
  * directly.
  */
-import { BREAKDOWN, PLAYER, RUN_SECONDS, SOLO, XP_THRESHOLDS } from '../config/gameConfig';
+import { BREAKDOWN, PLAYER, RUN_SECONDS, SIGNATURE, SOLO, XP_THRESHOLDS } from '../config/gameConfig';
 import { MEMBER_ORDER, type MemberId } from '../data/band';
+import { DEFAULT_LOADOUT, sanitizeLoadout, type Loadout } from '../data/skins';
 import { computeModifiers, UPGRADES, UPGRADE_IDS, type Modifiers, type UpgradeId, type UpgradeRanks } from '../data/upgrades';
 
 export type RunPhase = 'intro' | 'playing' | 'victory' | 'defeat';
 export type DefeatReason = 'time' | 'health' | null;
+
+/**
+ * The starter's once-per-run low-health SIGNATURE opportunity.
+ *  available -> reserved  : first non-lethal hit crossing below 50% HP
+ *  reserved  -> active    : the challenge overlay opened (attempt consumed)
+ *  active    -> used      : resolved (success / fail / timeout / skip)
+ * Nothing ever moves it backwards within a run: healing, levelling, pausing
+ * and backgrounding do not create a second opportunity.
+ */
+export type SignatureState = 'available' | 'reserved' | 'active' | 'used';
+export type SignatureOutcome = 'success' | 'fail' | 'timeout' | 'skip';
 
 export interface RunStats {
   kills: number;
@@ -38,6 +50,15 @@ export class RunState {
   /** Recruited members in join order; index 0 is the starter. */
   readonly band: MemberId[] = [];
 
+  /** Cosmetic skins for all five members, snapshotted when the run begins. */
+  readonly loadout: Readonly<Loadout>;
+
+  /** Low-health SIGNATURE opportunity (see SignatureState). */
+  signature: SignatureState = 'available';
+  signatureOutcome: SignatureOutcome | null = null;
+  /** A successful signature whose reward has not been executed yet. */
+  private signatureRewardPending = false;
+
   maxHp = PLAYER.baseHp;
   hp = PLAYER.baseHp;
 
@@ -60,9 +81,10 @@ export class RunState {
 
   readonly stats: RunStats;
 
-  constructor(starter: MemberId) {
+  constructor(starter: MemberId, loadout: Loadout = DEFAULT_LOADOUT) {
     if (!MEMBER_ORDER.includes(starter)) throw new Error(`Unknown band member: ${starter}`);
     this.starter = starter;
+    this.loadout = Object.freeze(sanitizeLoadout(loadout));
     this.band.push(starter);
     this.stats = {
       kills: 0,
@@ -171,10 +193,65 @@ export class RunState {
     if (this.isOver || raw <= 0) return 0;
     let dmg = raw * this.mods.damageTakenMul;
     dmg = Math.min(dmg, this.maxHp * this.mods.hitCapFrac);
+    const before = this.hp;
     this.hp = Math.max(0, this.hp - dmg);
     this.stats.damageTaken += dmg;
-    if (this.hp <= 0) this.lose('health');
+    if (this.hp <= 0) {
+      // death takes precedence: a lethal hit never arms the signature
+      this.lose('health');
+      return dmg;
+    }
+    // SIGNATURE trigger: only a damage event can arm it, and only by crossing
+    // from at-or-above the threshold to strictly below it. (Max-HP changes and
+    // sitting exactly on 50% do not count.)
+    const line = this.maxHp * SIGNATURE.hpThreshold;
+    if (this.signature === 'available' && before >= line && this.hp < line) this.signature = 'reserved';
     return dmg;
+  }
+
+  // ------------------------------------------------------------------ signature
+
+  /** A crossing has been detected and the challenge is waiting for a safe moment. */
+  get signaturePending(): boolean {
+    return this.signature === 'reserved' && !this.isOver;
+  }
+
+  get signatureActive(): boolean {
+    return this.signature === 'active';
+  }
+
+  /**
+   * The challenge overlay is opening: consume the single attempt. Returns
+   * false (and changes nothing) unless an opportunity was reserved.
+   */
+  openSignature(): boolean {
+    if (this.signature !== 'reserved' || this.isOver) return false;
+    this.signature = 'active';
+    return true;
+  }
+
+  /** The challenge finished. Only a success leaves a reward to execute. */
+  resolveSignature(outcome: SignatureOutcome): boolean {
+    if (this.signature !== 'active') return false;
+    this.signature = 'used';
+    this.signatureOutcome = outcome;
+    this.signatureRewardPending = outcome === 'success' && !this.isOver;
+    return true;
+  }
+
+  /** True while a successful signature is still waiting to be executed. */
+  get hasSignatureReward(): boolean {
+    return this.signatureRewardPending;
+  }
+
+  /**
+   * Claim the reward. True exactly once per run, and only while gameplay is
+   * actually running — any pause still holding the run also holds the reward.
+   */
+  takeSignatureReward(): boolean {
+    if (!this.signatureRewardPending || !this.isRunning) return false;
+    this.signatureRewardPending = false;
+    return true;
   }
 
   heal(amount: number): number {

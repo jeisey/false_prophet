@@ -4,7 +4,8 @@
  */
 import Phaser from 'phaser';
 import { App } from '../../app';
-import { BAND, MEMBER_ORDER, type MemberId } from '../../data/band';
+import { MEMBER_ORDER, type MemberId } from '../../data/band';
+import { MUSICIAN_FRAME } from '../art/characters';
 import { BEAT_DURATION } from '../../config/audioConfig';
 import { layout, type LayoutState } from '../Layout';
 import { img, particles, setFrame, setupScreenCamera, INV_RES } from '../sceneUtil';
@@ -40,9 +41,11 @@ export class BackdropScene extends Phaser.Scene {
     this.ground = this.add.graphics();
     this.wreck = img(this, 0, 0, 'lm_fuselage').setAlpha(0.95);
     for (const id of MEMBER_ORDER) {
-      const g = img(this, 0, 0, 'fx_glow').setTint(BAND[id].color).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.5);
+      // menus show the SAVED skin selection (there is no run yet)
+      const look = App.look(id);
+      const g = img(this, 0, 0, 'fx_glow').setTint(look.fx).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.5);
       this.glows.set(id, g);
-      this.band.set(id, img(this, 0, 0, `m_${id}_idle0`));
+      this.band.set(id, img(this, 0, 0, look.sprite('idle0')));
     }
     particles(this, 0, 0, 'fx_dot', {
       x: { min: 0, max: 540 },
@@ -149,12 +152,12 @@ export class BackdropScene extends Phaser.Scene {
     order.forEach((id, i) => {
       const x = W * (0.12 + i * 0.19);
       const im = this.band.get(id)!;
-      im.setOrigin(0.5, 84 / 88);
+      im.setOrigin(MUSICIAN_FRAME.originX, MUSICIAN_FRAME.originY);
       im.setPosition(x, bandY + (i % 2 ? 8 : 0));
       im.setScale(scale * INV_RES);
       im.setFlipX(i >= 3);
       const glow = this.glows.get(id)!;
-      glow.setPosition(x, bandY - 60).setScale(3.4 * INV_RES);
+      glow.setPosition(x, bandY - 60).setScale(3.4 * INV_RES).setTint(App.look(id).fx);
       const visible = this.mode !== 'hidden' && (this.mode === 'title' || this.focus === id);
       im.setVisible(visible);
       glow.setVisible(visible);
@@ -174,7 +177,7 @@ export class BackdropScene extends Phaser.Scene {
     const beat = App.audio.transportRunning ? App.audio.getCurrentBeat() : this.t / BEAT_DURATION;
     const f = Math.floor(beat) % 2 === 0 ? 'idle0' : 'idle1';
     for (const [id, im] of this.band) {
-      setFrame(im, `m_${id}_${f}`);
+      setFrame(im, App.look(id).sprite(f));
       const glow = this.glows.get(id)!;
       glow.setAlpha(0.35 + 0.2 * Math.max(0, 1 - (beat % 1) * 2));
     }

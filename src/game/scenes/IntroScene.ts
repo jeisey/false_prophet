@@ -8,6 +8,7 @@ import { BAND } from '../../data/band';
 import { INTRO_PANELS } from '../../data/lore';
 import { beginGameplay } from '../../flow';
 import { layout } from '../Layout';
+import { MUSICIAN_FRAME } from '../art/characters';
 import { FONT, img, INV_RES, particles, setFrame, setupScreenCamera, txt } from '../sceneUtil';
 import type { SfxName } from '../../audio/sfxBank';
 
@@ -149,7 +150,7 @@ export class IntroScene extends Phaser.Scene {
             angle: { min: 0, max: 360 },
             lifespan: 700,
             scale: { start: 1, end: 0 },
-            tint: BAND[id].color,
+            tint: App.look(id).fx,
             blendMode: 'ADD',
             frequency: 70,
             rotate: { onEmit: (_p, _k, v) => v },
@@ -163,7 +164,7 @@ export class IntroScene extends Phaser.Scene {
       this.flash.setAlpha(App.store.settings.reducedFlash ? 0.35 : 1);
       this.tweens.add({ targets: this.flash, alpha: 0, duration: 900 });
       if (!App.store.settings.reducedShake) this.cameras.main.shake(700, 0.02);
-      App.haptic([80, 40, 120]);
+      App.haptic('heavy');
       const crash = txt(this, W / 2, cy, 'CRASH.', { fontFamily: FONT.display, fontSize: '120px', color: '#ff2a2a', stroke: '#07060a', strokeThickness: 10 })
         .setOrigin(0.5)
         .setScale(3)
@@ -198,8 +199,9 @@ export class IntroScene extends Phaser.Scene {
       this.layer.add([wreck, fire]);
       this.tweens.add({ targets: fire, alpha: 0.25, yoyo: true, repeat: -1, duration: 240 });
       const starter = App.run?.starter ?? 'lead';
-      const glow = img(this, W / 2, H * 0.66, 'fx_glow').setTint(BAND[starter].color).setBlendMode(Phaser.BlendModes.ADD).setScale(5 * INV_RES).setAlpha(0);
-      this.hero = img(this, W / 2, H * 0.72, `m_${starter}_idle0`).setOrigin(0.5, 84 / 88).setScale(3 * INV_RES).setAlpha(0);
+      const look = App.look(starter);
+      const glow = img(this, W / 2, H * 0.66, 'fx_glow').setTint(look.fx).setBlendMode(Phaser.BlendModes.ADD).setScale(5 * INV_RES).setAlpha(0);
+      this.hero = img(this, W / 2, H * 0.72, look.sprite('idle0')).setOrigin(MUSICIAN_FRAME.originX, MUSICIAN_FRAME.originY).setScale(3 * INV_RES).setAlpha(0);
       this.layer.add([glow, this.hero]);
       this.tweens.add({ targets: [this.hero], alpha: 1, duration: 600 });
       this.tweens.add({ targets: glow, alpha: 0.7, duration: 1200, yoyo: true, repeat: -1 });
@@ -265,7 +267,7 @@ export class IntroScene extends Phaser.Scene {
       this.plane.y = H * 0.42 + Math.sin(this.t * 20) * 3;
     }
     if (this.panel === 5 && this.hero) {
-      setFrame(this.hero, `m_${App.run?.starter ?? 'lead'}_${Math.floor(this.t / 0.47) % 2 ? 'idle1' : 'idle0'}`);
+      setFrame(this.hero, App.look(App.run?.starter ?? 'lead').sprite(Math.floor(this.t / 0.47) % 2 ? 'idle1' : 'idle0'));
     }
     if (this.t >= DURATIONS[this.panel]) this.next();
   }

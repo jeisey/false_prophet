@@ -103,7 +103,7 @@ export class Combat {
       const x = e.x;
       const y = e.y;
       this.after(0.06, () => {
-        gs.fx.ring(x, y, src ? BAND[src].color : 0xffffff, 6, r, 0.25, 'fx_ring_thick', 0.8);
+        gs.fx.ring(x, y, src ? gs.look(src).fx : 0xffffff, 6, r, 0.25, 'fx_ring_thick', 0.8);
         this.areaDamage(x, y, r, amount * 0.6, src, { noOctave: true, noCrit: true, silent: true, knock: 60 });
       });
     }
@@ -148,7 +148,7 @@ export class Combat {
   /** Lead guitar: arc lightning from `from` to up to `chains` more enemies. */
   chainLightning(from: Enemy, chains: number, dmg: number, src: MemberId, hit: Set<number>, range = 120): void {
     let cur: { x: number; y: number } = { x: from.x, y: from.y - from.radius * 0.5 };
-    const color = BAND[src].color;
+    const color = this.gs.look(src).fx;
     for (let i = 0; i < chains; i++) {
       const next = this.gs.enemies.nearest(cur.x, cur.y, range, (o) => !hit.has(o.id) && o.targetable);
       if (!next) break;
@@ -165,8 +165,9 @@ export class Combat {
   orbDetonate(s: PlayerShot): void {
     const gs = this.gs;
     const r = 72 * gs.run.mods.areaMul * (s.scale || 1);
-    gs.fx.ring(s.x, s.y, BAND[s.owner].color, 10, r, 0.35, 'fx_ring_thick', 0.9);
-    gs.fx.ring(s.x, s.y, BAND[s.owner].color, r * 0.4, r * 1.15, 0.45, 'fx_ring', 0.6);
+    const accent = gs.look(s.owner);
+    gs.fx.ring(s.x, s.y, accent.fx, 10, r, 0.35, 'fx_ring_thick', 0.9);
+    gs.fx.ring(s.x, s.y, accent.fx2 === 0xffffff ? accent.fx : accent.fx2, r * 0.4, r * 1.15, 0.45, 'fx_ring', 0.6);
     gs.enemies.queryRadius(s.x, s.y, r, this.tmp);
     const list = this.tmp.slice();
     for (const e of list) {
@@ -188,7 +189,7 @@ export class Combat {
     const rv = this.gs.run.mods.reverb;
     if (!rv || this.fields.length > 24) return;
     const img = this.fieldPool.pop() ?? this.gs.add.image(0, 0, ...T('fx_field')).setBlendMode(Phaser.BlendModes.ADD);
-    img.setVisible(true).setPosition(x, y).setDepth(DEPTH.telegraph + 1).setTint(BAND[owner].color).setScale(((rv.radius * 2) / 96) * INV_RES).setAlpha(0.5);
+    img.setVisible(true).setPosition(x, y).setDepth(DEPTH.telegraph + 1).setTint(this.gs.look(owner).fx).setScale(((rv.radius * 2) / 96) * INV_RES).setAlpha(0.5);
     this.fields.push({ x, y, r: rv.radius, t: 0, dur: rv.duration, dmg: Math.max(3, baseDmg * 0.18), owner, tick: 0, img });
   }
 

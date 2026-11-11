@@ -13,6 +13,7 @@ import { BAND, type MemberId } from '../../data/band';
 import { MINIBOSSES } from '../../data/enemies';
 import { SITES, SPIRE, type SiteDef } from '../../data/island';
 import { PACING } from '../../config/gameConfig';
+import { MUSICIAN_FRAME } from '../art/characters';
 import { T } from '../art/atlas';
 import { INV_RES } from '../sceneUtil';
 import { MinibossBrain, SiphonCoreBrain } from '../bosses/Minibosses';
@@ -70,7 +71,7 @@ export class Objectives {
       const member = order[i];
       const color = BAND[member].color;
       const base = gs.add.image(def.x, def.y + 8, ...T('lm_capsule_base')).setScale(INV_RES).setDepth(DEPTH.pad);
-      const captive = gs.add.image(def.x, def.y - 30, ...T(`m_${member}_captive`)).setOrigin(0.5, 0.95).setScale(INV_RES).setDepth(def.y - 1);
+      const captive = gs.add.image(def.x, def.y - 30, ...T(gs.look(member).captive)).setOrigin(MUSICIAN_FRAME.originX, MUSICIAN_FRAME.originY - 0.005).setScale(INV_RES).setDepth(def.y - 1);
       const capsule = gs.add.image(def.x, def.y + 6, ...T('lm_capsule')).setOrigin(0.5, 0.97).setScale(INV_RES).setDepth(def.y);
       const pillar = gs.add
         .image(def.x, def.y - 60, ...T('fx_beam'))
@@ -183,7 +184,7 @@ export class Objectives {
     s.boss = MinibossBrain.spawn(gs, s.def.miniboss, bx, by, rescued, () => this.guardianDown(s));
     gs.director.waveAround(s.def.x, s.def.y, rescued === 0 ? ['tick', 'tick', 'maraca'] : ['tick', 'maraca', 'tick', 'castanet'], 4 + rescued * 2, 300);
     gs.hud()?.say(BAND[gs.band.leader.id].name, `${BAND[s.member].name}! Hang on!`, BAND[gs.band.leader.id].colorCss);
-    App.haptic(30);
+    App.haptic('tap');
   }
 
   private guardianDown(s: SiteRt): void {

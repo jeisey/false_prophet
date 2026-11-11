@@ -8,17 +8,27 @@ import { BAND, MEMBER_ORDER, type MemberId } from '../data/band';
 import { UPGRADES, type UpgradeId } from '../data/upgrades';
 import { STEM_FILES, STEM_IDS, type StemId } from '../config/audioConfig';
 import { ART } from '../game/art/atlas';
+import { MUSICIAN_FRAME } from '../game/art/characters';
+import { ART_RES, JOYSTICK } from '../config/gameConfig';
+import { SIGNATURES, type SignatureDef } from '../data/signatures';
+import { skinsFor, type Appearance, type SkinId } from '../data/skins';
 import { formatClock, type RunState } from '../state/RunState';
 import { goToMenu, startRun } from '../flow';
 import type { BackdropScene } from '../game/scenes/BackdropScene';
+import { SignatureOverlay, type SignatureHooks, type SignatureSnapshot } from './SignatureOverlay';
 
 type Cleanup = () => void;
+
+const RUN_CYCLE = ['run0', 'run1', 'run2', 'run3'] as const;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export class Overlay {
   private cleanups: Cleanup[] = [];
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
+  /** What Back (Android) does on the current screen; null = nothing to go back to. */
+  private backHandler: (() => void) | null = null;
+  private signature: SignatureOverlay | null = null;
   current: string = 'none';
 
   constructor(private root: HTMLElement) {
@@ -29,8 +39,20 @@ export class Overlay {
     for (const c of this.cleanups) c();
     this.cleanups = [];
     this.keyHandler = null;
+    this.backHandler = null;
+    this.signature = null;
     this.root.querySelectorAll(':scope > .screen').forEach((n) => n.remove());
     this.current = 'none';
+  }
+
+  /**
+   * Android Back: go back one level on the current screen. Returns false when
+   * there is nothing to go back to (title / gameplay), so the caller decides.
+   */
+  back(): boolean {
+    if (!this.backHandler) return false;
+    this.backHandler();
+    return true;
   }
 
   private screen(cls: string, html: string): HTMLElement {
@@ -117,7 +139,7 @@ export class Overlay {
       const m = BAND[id];
       const wins = App.store.progress.victoriesByMember[id];
       return `<button class="card" role="radio" data-id="${id}" style="--mc:${m.colorCss}" aria-label="${m.name}, ${m.role}">
-        <img src="${ART.dataUrl(`portrait_${id}`)}" alt="" draggable="false">
+        <img src="${ART.dataUrl(App.look(id).portrait)}" alt="" draggable="false">
         ${wins ? `<span class="wins" title="Victories">&#9733;${wins}</span>` : ''}
         <span class="name">${m.name}</span><span class="role">${m.role}</span></button>`;
     }).join('');
@@ -129,7 +151,8 @@ export class Overlay {
       <div class="fine" style="margin-top:calc(var(--u)*6)">YOU PLAY THEM. THE OTHER FOUR ARE OUT THERE.</div>
       <div class="lineup" role="radiogroup" aria-label="Band members">${cards}</div>
       <div class="stage"><canvas width="300" height="340" aria-hidden="true"></canvas></div>
-      <div class="detail" aria-live="polite"><div class="info"></div></div>
+      <div class="skin-pick" role="radiogroup" aria-label="Skin"></div>
+      <div class="detail scrolls" aria-live="polite"><div class="info"></div></div>
       <div class="menu-stack" style="margin-top:calc(var(--u)*14)">
         <button class="plate big" data-act="start" style="font-size:calc(var(--u)*50)">START RUN</button>
       </div>`,
@@ -138,25 +161,38 @@ export class Overlay {
     const detail = el.querySelector('.detail') as HTMLElement;
     const stage = el.querySelector('.stage') as HTMLElement;
     const info = el.querySelector('.info') as HTMLElement;
+    const skinPick = el.querySelector('.skin-pick') as HTMLElement;
     const canvas = el.querySelector('canvas') as HTMLCanvasElement;
     const startBtn = el.querySelector('[data-act=start]') as HTMLElement;
 
     const render = () => {
       const m = BAND[sel];
+      const look = App.look(sel);
+      const sig = SIGNATURES[sel];
       el.style.setProperty('--accent', m.colorCss);
       detail.style.setProperty('--mc', m.colorCss);
+      skinPick.style.setProperty('--mc', m.colorCss);
       startBtn.style.setProperty('--plate-edge', m.colorCss);
       el.querySelectorAll('.card').forEach((c) => {
         const on = (c as HTMLElement).dataset.id === sel;
         c.classList.toggle('sel', on);
         c.setAttribute('aria-checked', String(on));
       });
+      // skin picker: one clearly labelled button per skin (cosmetic only)
+      skinPick.innerHTML =
+        `<span class="k">SKIN</span>` +
+        skinsFor(sel)
+          .map((sk) => `<button class="skin-btn" role="radio" data-skin="${sk.id}" aria-checked="${sk.id === look.skin}" aria-label="${esc(sk.name)}" title="${esc(sk.blurb)}">${esc(sk.short)}</button>`)
+          .join('');
       info.innerHTML = `
         <div class="dname">${esc(m.name)}</div>
-        <div class="drole">${esc(m.role)}</div>
+        <div class="drole">${esc(m.role)}${look.skin === 'original' ? '' : ` &middot; <span class="dskin">${esc(look.name)}</span>`}</div>
         <div class="dtag">${esc(m.tagline)}</div>
         <p>${esc(m.identity)}</p>
-        <div class="solo-box"><div class="k">SIGNATURE SOLO</div><div class="v">${esc(m.soloName)}</div><div class="d">${esc(m.soloDesc)}</div></div>
+        <div class="moves">
+          <div class="solo-box"><div class="k">SOLO &middot; BUTTON</div><div class="v">${esc(m.soloName)}</div><div class="d">${esc(m.soloDesc)}</div></div>
+          <div class="solo-box sig-box"><div class="k">SIGNATURE &middot; ONCE, BELOW 50% HP</div><div class="v">${esc(sig.name)}</div><div class="d">${esc(sig.ask)} ${esc(sig.reward)}</div></div>
+        </div>
         <div class="passive"><b>${esc(m.passiveName)}:</b> ${esc(m.passiveDesc)}</div>`;
       this.backdrop('hidden');
       App.selected = sel;
@@ -170,13 +206,39 @@ export class Overlay {
     el.querySelectorAll('.card').forEach((c) => {
       c.addEventListener('click', () => pick((c as HTMLElement).dataset.id as MemberId, false));
     });
-    // swipe on the stage / detail panel cycles members
+    // Skin buttons live OUTSIDE the swipe zones below and stop their own touch
+    // events, so choosing a skin can never be read as a character swipe.
+    const chooseSkin = (skin: SkinId) => {
+      if (!App.store.setSkin(sel, skin)) return;
+      App.audio.playSfx('uiClick', { volume: 0.7, rate: 1.2 });
+      App.haptic('tap');
+      // the card thumbnail follows the selection (data URLs are cached per art key)
+      const img = el.querySelector(`.card[data-id=${sel}] img`) as HTMLImageElement | null;
+      if (img) img.src = ART.dataUrl(App.look(sel).portrait);
+      render();
+    };
+    skinPick.addEventListener('click', (e) => {
+      const b = (e.target as Element | null)?.closest?.('[data-skin]') as HTMLElement | null;
+      if (b) chooseSkin(b.dataset.skin as SkinId);
+    });
+    for (const type of ['touchstart', 'touchend', 'touchmove'] as const) skinPick.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+    // swipe on the stage / detail panel cycles members (clearly horizontal swipes only,
+    // so scrolling the detail text never changes the character)
     let sx = 0;
+    let sy = 0;
     for (const zone of [detail, stage]) {
-      zone.addEventListener('touchstart', (e) => (sx = e.touches[0].clientX), { passive: true });
+      zone.addEventListener(
+        'touchstart',
+        (e) => {
+          sx = e.touches[0].clientX;
+          sy = e.touches[0].clientY;
+        },
+        { passive: true },
+      );
       zone.addEventListener('touchend', (e) => {
         const dx = e.changedTouches[0].clientX - sx;
-        if (Math.abs(dx) > 40) {
+        const dy = e.changedTouches[0].clientY - sy;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
           const i = MEMBER_ORDER.indexOf(sel);
           pick(MEMBER_ORDER[(i + (dx < 0 ? 1 : 4)) % 5]);
         }
@@ -188,11 +250,17 @@ export class Overlay {
     };
     this.click(startBtn, go, 'uiConfirm');
     this.click(el.querySelector('[data-act=back]'), () => this.showTitle());
+    this.backHandler = () => this.showTitle();
     this.keyHandler = (e) => {
       const i = MEMBER_ORDER.indexOf(sel);
       if (e.key === 'ArrowRight' || e.key === 'd') pick(MEMBER_ORDER[(i + 1) % 5]);
       else if (e.key === 'ArrowLeft' || e.key === 'a') pick(MEMBER_ORDER[(i + 4) % 5]);
-      else if (e.key === 'Escape') this.showTitle();
+      else if (e.key === 'k' || e.key === 'K') {
+        // K cycles the selected member's skin
+        const list = skinsFor(sel);
+        const cur = list.findIndex((q) => q.id === App.look(sel).skin);
+        chooseSkin(list[(cur + 1) % list.length].id);
+      } else if (e.key === 'Escape') this.showTitle();
       else if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) go();
       else return;
       e.preventDefault();
@@ -205,18 +273,16 @@ export class Overlay {
     const ctx = canvas.getContext('2d')!;
     let raf = 0;
     const t0 = performance.now();
+    const GROUND_Y = 328;
     const tick = (now: number) => {
       const beat = Math.max(0, now - t0) / 468.75;
       const b = Math.floor(beat) % 4;
-      let frame: string;
-      if (b < 2) frame = `run${Math.floor(beat * 4) % 4}`;
-      else if (b === 2) frame = beat % 1 < 0.6 ? 'atk' : 'idle1';
-      else frame = Math.floor(beat * 2) % 2 ? 'idle1' : 'idle0';
-      const src = ART.canvasOf(`m_${sel}_${frame}`);
+      const look = App.look(sel);
+      // canvasOf() caches one crop per art key, so cycling skins never grows it past the atlas
+      const src = b < 2 ? ART.canvasOf(look.sprite(RUN_CYCLE[Math.floor(beat * 4) % 4])) : b === 2 ? ART.canvasOf(look.sprite(beat % 1 < 0.6 ? 'atk' : 'idle1')) : ART.canvasOf(look.sprite(Math.floor(beat * 2) % 2 ? 'idle1' : 'idle0'));
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const m = BAND[sel];
       const g = ctx.createRadialGradient(150, 250, 10, 150, 250, 150);
-      g.addColorStop(0, m.colorCss + '66');
+      g.addColorStop(0, look.fxCss + '66');
       g.addColorStop(1, 'transparent');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 300, 340);
@@ -224,8 +290,12 @@ export class Overlay {
       ctx.beginPath();
       ctx.ellipse(150, 318, 70, 14, 0, 0, Math.PI * 2);
       ctx.fill();
-      const sc = 300 / src.width;
-      ctx.drawImage(src, 0, 340 - src.height * sc * 0.97 - 6, src.width * sc, src.height * sc);
+      // keep the feet on the ground line and fit the whole frame (hats, crowns,
+      // big hair) inside the canvas whatever frame size the art uses
+      const sc = Math.min(300 / (72 * ART_RES), (GROUND_Y - 4) / (MUSICIAN_FRAME.originY * src.height));
+      const dw = src.width * sc;
+      const dh = src.height * sc;
+      ctx.drawImage(src, 150 - MUSICIAN_FRAME.originX * dw, GROUND_Y - MUSICIAN_FRAME.originY * dh, dw, dh);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -239,7 +309,8 @@ export class Overlay {
     const steps: [string, string, string, string][] = [
       ['ui_joy_base', touch ? 'MOVE' : 'MOVE', touch ? 'Drag anywhere with one thumb. The stick appears right under it and follows you.' : 'WASD or arrow keys. On a phone: drag anywhere with one thumb.', '#b455ff'],
       ['fx_bolt', 'ATTACKS ARE AUTOMATIC', 'Your instrument fires on its own. Where you stand and which way you run decide what it hits.', '#2fe6ff'],
-      [`solo_${App.selected}`, 'SOLO', touch ? 'Tap the big button when it glows. Each musician has a different signature move.' : 'Press SPACE when it glows.', '#ff6a1f'],
+      [App.look(App.selected).solo, 'SOLO', touch ? 'Tap the big button when it glows. Every musician plays a different SOLO.' : 'Press SPACE when it glows. Every musician plays a different SOLO.', '#ff6a1f'],
+      ['fx_mark', 'SIGNATURE', touch ? 'Once per run, the first hit that drops you below half health opens a short touch challenge. Nail it for a one-off rescue move — miss it and you just fight on.' : 'Once per run, the first hit that drops you below half health opens a short challenge (keys shown on screen). Nail it for a one-off rescue move.', '#ff5ccf'],
       ['lm_capsule', 'FIND THE BAND', 'Follow the colored signals. Break each siphon, free your bandmate, and hear their part join the song.', '#9dff2e'],
       ['ui_breakdown', 'BREAKDOWN', touch ? 'All five together unlocks the band super. Fill the meter, then unleash it.' : 'All five together unlocks it. Press SHIFT.', '#ff2a2a'],
       ['boss_head', '18:00 ON THE CLOCK', 'Reunite FALSE PROPHET, destroy the Resonance Harvester and escape before the harvest completes.', '#efe4cc'],
@@ -254,6 +325,7 @@ export class Overlay {
     );
     this.current = 'howto';
     this.click(el.querySelector('[data-act=back]'), back);
+    this.backHandler = back;
     this.focusFirst(el.querySelector('[data-act=back]') as HTMLElement);
     this.keyHandler = (e) => {
       if (e.key === 'Escape') back();
@@ -269,6 +341,8 @@ export class Overlay {
     return `
       <div class="row"><label for="vol-music">MUSIC</label><input id="vol-music" type="range" min="0" max="100" value="${Math.round(s.musicVolume * 100)}"></div>
       <div class="row"><label for="vol-sfx">SFX</label><input id="vol-sfx" type="range" min="0" max="100" value="${Math.round(s.sfxVolume * 100)}"></div>
+      <div class="row"><label for="stick-sens">STICK SENSITIVITY</label><input id="stick-sens" type="range" min="${Math.round(JOYSTICK.sensitivityMin * 100)}" max="${Math.round(JOYSTICK.sensitivityMax * 100)}" step="5" value="${Math.round(s.stickSensitivity * 100)}" aria-describedby="stick-sens-help"></div>
+      <div class="row-help" id="stick-sens-help">Higher = a smaller thumb movement reaches full speed. Lower = more travel, finer control.</div>
       ${tog('muted', 'MUTE ALL', s.muted)}
       ${tog('reducedShake', 'REDUCED SHAKE', s.reducedShake)}
       ${tog('reducedFlash', 'REDUCED FLASHING', s.reducedFlash)}
@@ -283,6 +357,8 @@ export class Overlay {
     music.addEventListener('input', () => App.store.updateSettings({ musicVolume: +music.value / 100 }));
     sfx.addEventListener('input', () => App.store.updateSettings({ sfxVolume: +sfx.value / 100 }));
     sfx.addEventListener('change', () => App.audio.playSfx('pickup', { volume: 1 }));
+    const sens = el.querySelector('#stick-sens') as HTMLInputElement | null;
+    sens?.addEventListener('input', () => App.store.updateSettings({ stickSensitivity: +sens.value / 100 }));
     el.querySelectorAll('[data-toggle]').forEach((b) => {
       b.addEventListener('click', () => {
         const key = (b as HTMLElement).dataset.toggle as keyof typeof App.store.settings;
@@ -291,7 +367,7 @@ export class Overlay {
         b.setAttribute('aria-pressed', String(next));
         b.textContent = next ? 'ON' : 'OFF';
         App.audio.playSfx('uiClick');
-        if (key === 'haptics' && next) App.haptic(30);
+        if (key === 'haptics' && next) App.haptic('tap');
       });
     });
   }
@@ -316,6 +392,7 @@ export class Overlay {
       back();
     };
     this.click(el.querySelector('[data-act=back]'), leave);
+    this.backHandler = leave;
     this.focusFirst(el.querySelector('[data-act=back]') as HTMLElement);
     this.keyHandler = (e) => {
       if (e.key === 'Escape') leave();
@@ -379,6 +456,7 @@ export class Overlay {
     this.current = 'pause';
     this.wireSettings(el);
     this.click(el.querySelector('[data-act=resume]'), onResume, 'uiConfirm');
+    this.backHandler = onResume;
     this.click(el.querySelector('[data-act=quit]'), onQuit);
     this.click(el.querySelector('[data-act=restart]'), onRestart);
     this.focusFirst(el.querySelector('[data-act=resume]') as HTMLElement);
@@ -415,12 +493,14 @@ export class Overlay {
     );
     el.style.setProperty('--accent', accent);
     this.current = 'levelup';
+    // Back cannot dismiss a card choice (it would lose the upgrade): swallow it
+    this.backHandler = () => undefined;
     let done = false;
     const choose = (id: UpgradeId) => {
       if (done) return;
       done = true;
       App.audio.playSfx('levelUp', { volume: 0.9 });
-      App.haptic(20);
+      App.haptic('success');
       onPick(id);
     };
     el.querySelectorAll('.pedal').forEach((b) => {
@@ -447,6 +527,40 @@ export class Overlay {
     };
   }
 
+  // ------------------------------------------------------------------ signature challenge
+
+  /**
+   * Open a SIGNATURE challenge. The overlay reports one outcome through
+   * `hooks.onDone`; clearing the screen for any other reason (quit, restart)
+   * disposes it without a callback.
+   */
+  showSignature(def: SignatureDef, look: Appearance, hooks: SignatureHooks): void {
+    const el = this.screen('dim', '');
+    this.current = 'signature';
+    const calm = App.store.settings.reducedFlash || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const sig = new SignatureOverlay(el, def, look, hooks, {
+      sfx: (c) => App.audio.playSfx(c.name, { volume: c.volume, rate: c.rate }),
+      haptic: (cue) => App.haptic(cue),
+      resumeAudio: () => App.audio.resume(),
+      calm,
+      touch: document.body.classList.contains('touch'),
+    });
+    this.signature = sig;
+    this.cleanups.push(() => sig.destroy());
+    // Back / Esc pause the challenge in place; they never abandon it
+    this.backHandler = () => sig.togglePause();
+  }
+
+  /** Freeze the open challenge (app backgrounded / pause request). */
+  pauseSignature(): void {
+    this.signature?.pause();
+  }
+
+  /** Debug/test: live state of the open challenge, or null. */
+  signatureState(): SignatureSnapshot | null {
+    return this.signature ? this.signature.snapshot() : null;
+  }
+
   // ------------------------------------------------------------------ intro skip / tuning / audio chip
 
   showSkip(onSkip: () => void): void {
@@ -455,6 +569,7 @@ export class Overlay {
     (el.querySelector('button') as HTMLElement).style.pointerEvents = 'auto';
     this.current = 'intro';
     this.click(el.querySelector('[data-act=skip]'), onSkip);
+    this.backHandler = onSkip;
     this.keyHandler = (e) => {
       if (e.key === 'Escape' || e.key === 's') onSkip();
     };
@@ -528,6 +643,7 @@ export class Overlay {
     };
     this.click(el.querySelector('[data-act=again]'), again, 'uiConfirm');
     this.click(el.querySelector('[data-act=menu]'), () => goToMenu());
+    this.backHandler = () => goToMenu();
     this.focusFirst(el.querySelector('[data-act=again]') as HTMLElement);
     this.keyHandler = (e) => {
       if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) again();

@@ -35,6 +35,24 @@ export class BeatClock {
     this.lastAudio = -1;
   }
 
+  /**
+   * Re-align with the transport after a modal freeze WITHOUT emitting the
+   * ticks that passed (or the one in progress): the music kept playing while
+   * the simulation was frozen, and none of those beats may fire attacks,
+   * spawns or boss patterns when control returns. The next tick that fires is
+   * the next real one.
+   */
+  resync(): void {
+    // never step backwards past ticks that already fired
+    const a = Math.max(this.beat, this.readAudioBeat());
+    this.beat = a;
+    this.stall = 0;
+    this.lastAudio = -1;
+    this.last16 = Math.floor(a * 4 + 1e-6);
+    this.lastBeat = Math.floor(a + 1e-6);
+    this.lastBar = Math.floor(a / 4 + 1e-6);
+  }
+
   private readAudioBeat(): number {
     return Math.max(0, App.audio.getCurrentBeat());
   }

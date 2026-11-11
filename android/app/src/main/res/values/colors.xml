@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mirrors the ink / red / bone palette in src/styles/main.css. -->
+    <color name="fp_ink">#07060A</color>
+    <color name="fp_red">#FF2A2A</color>
+    <color name="fp_bone">#EFE4CC</color>
+    <color name="ic_launcher_background">#07060A</color>
+</resources>

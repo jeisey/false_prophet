@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">False Prophet</string>
+    <string name="title_activity_main">False Prophet</string>
+    <string name="package_name">com.jeisey.falseprophet</string>
+    <string name="custom_url_scheme">com.jeisey.falseprophet</string>
+</resources>

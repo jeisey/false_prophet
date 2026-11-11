@@ -68,8 +68,10 @@ body {
   height: 0;
   visibility: hidden;
   pointer-events: none;
-  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
-    env(safe-area-inset-left, 0px);
+  /* Native shell: Capacitor's SystemBars plugin injects --safe-area-inset-* on <html>
+     (correct even on Android WebViews whose env() reports 0). Browsers / iOS: env(). */
+  padding: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) var(--safe-area-inset-right, env(safe-area-inset-right, 0px))
+    var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
 }
 
 #frame {
@@ -1124,5 +1126,658 @@ h2.brush {
   .pips i.next,
   .new-best {
     animation: none;
+  }
+}
+
+/* ---------- skin picker (character select) ---------- */
+.skin-pick {
+  --mc: var(--violet);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 8);
+  width: 100%;
+  margin: calc(var(--u) * 2) 0 calc(var(--u) * 8);
+  touch-action: manipulation;
+}
+
+.skin-pick .k {
+  font-size: calc(var(--u) * 12);
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--bone-dim);
+  margin-right: calc(var(--u) * 4);
+}
+
+.skin-btn {
+  appearance: none;
+  flex: 0 1 calc(var(--u) * 190);
+  min-height: max(44px, calc(var(--u) * 48));
+  padding: 0 calc(var(--u) * 12);
+  border: calc(var(--u) * 2) solid #4a4250;
+  background: #100c14;
+  color: var(--bone-dim);
+  font-family: var(--ui);
+  font-weight: 700;
+  font-size: calc(var(--u) * 15);
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  clip-path: polygon(0 12%, 6% 0, 100% 0, 100% 88%, 94% 100%, 0 100%);
+}
+
+.skin-btn[aria-checked='true'] {
+  border-color: var(--mc);
+  background: color-mix(in srgb, var(--mc) 30%, #100c14);
+  color: #fff;
+  box-shadow: inset 0 0 calc(var(--u) * 14) color-mix(in srgb, var(--mc) 60%, transparent);
+}
+
+.skin-btn:focus-visible {
+  outline: calc(var(--u) * 3) solid var(--bone);
+  outline-offset: calc(var(--u) * 2);
+}
+
+.detail.scrolls {
+  flex: 0 1 auto;
+  min-height: calc(var(--u) * 96);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.detail.scrolls::-webkit-scrollbar {
+  display: none;
+}
+
+.detail .dskin {
+  color: #fff;
+}
+
+.moves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(var(--u) * 12);
+}
+
+.moves .solo-box {
+  margin-top: calc(var(--u) * 2);
+}
+
+.sig-box {
+  border-left-style: double;
+  border-left-width: calc(var(--u) * 5);
+}
+
+.row-help {
+  margin-top: calc(var(--u) * -8);
+  font-size: calc(var(--u) * 12);
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  font-weight: 400;
+  color: var(--bone-dim);
+}
+
+/* ---------- SIGNATURE challenge ----------
+   Interactive sizes are real CSS pixels (not --u) so every target is at least
+   56 px on any screen density; the pad sits in the lower thumb zone. */
+.screen.signature {
+  --fx: var(--violet);
+  --fx2: #ffffff;
+  justify-content: space-between;
+  background: radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--fx) 18%, transparent), transparent 65%), rgba(5, 3, 8, 0.86);
+  touch-action: none;
+  animation: none;
+}
+
+.sig-head {
+  margin-top: calc(var(--u) * 58);
+  text-align: center;
+  width: 100%;
+}
+
+.sig-kicker {
+  font-size: calc(var(--u) * 13);
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: var(--fx2);
+  opacity: 0.85;
+}
+
+.sig-name {
+  margin: calc(var(--u) * 4) 0 calc(var(--u) * 8);
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: calc(var(--u) * 52);
+  line-height: 0.95;
+  color: #fff;
+  text-shadow: 0 0 calc(var(--u) * 18) var(--fx), 0 calc(var(--u) * 3) 0 #000;
+}
+
+.sig-how {
+  font-weight: 700;
+  font-size: max(15px, calc(var(--u) * 19));
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+  color: var(--bone);
+}
+
+.sig-keys {
+  display: block;
+  margin-top: calc(var(--u) * 6);
+  font-size: max(12px, calc(var(--u) * 14));
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--bone-dim);
+}
+
+.sig-body {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: calc(var(--u) * 26);
+}
+
+.sig-status {
+  min-height: 1.3em;
+  font-family: var(--brush);
+  font-size: max(18px, calc(var(--u) * 26));
+  color: var(--bone);
+  text-align: center;
+}
+
+.sig-status[data-tone='good'] {
+  color: #fff;
+  text-shadow: 0 0 12px var(--fx);
+}
+
+.sig-status[data-tone='bad'] {
+  color: #ff8a8a;
+}
+
+.sig-steps {
+  display: flex;
+  gap: 8px;
+  min-height: 12px;
+}
+
+.sig-steps i {
+  width: 22px;
+  height: 10px;
+  background: rgba(239, 228, 204, 0.18);
+  transform: skewX(-18deg);
+}
+
+.sig-steps i.on {
+  background: var(--fx);
+  box-shadow: 0 0 10px var(--fx);
+}
+
+.sig-pad {
+  position: relative;
+  width: min(100%, 380px);
+  height: 220px;
+  border: 2px solid color-mix(in srgb, var(--fx) 65%, transparent);
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 9px),
+    rgba(10, 8, 14, 0.9);
+  clip-path: polygon(0 0, 96% 0, 100% 7%, 100% 100%, 4% 100%, 0 93%);
+  touch-action: none;
+  outline: none;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.screen.signature[data-phase='intro'] .sig-pad {
+  opacity: 0.6;
+}
+
+.sig-pad.bad {
+  animation: sig-shake 0.22s;
+}
+
+.sig-pad.good {
+  animation: sig-pop 0.18s;
+}
+
+@keyframes sig-shake {
+  25% {
+    transform: translateX(-6px);
+  }
+  75% {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes sig-pop {
+  50% {
+    filter: brightness(1.5);
+  }
+}
+
+/* --- VEX: trace --- */
+.sig-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sig-svg .route {
+  fill: none;
+  stroke: rgba(239, 228, 204, 0.3);
+  stroke-width: 4;
+  stroke-dasharray: 3 9;
+  stroke-linecap: round;
+}
+
+.sig-svg .done,
+.sig-svg .live {
+  fill: none;
+  stroke: var(--fx);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px var(--fx));
+}
+
+.sig-svg .live {
+  stroke: var(--fx2);
+  opacity: 0;
+}
+
+.sig-node {
+  position: absolute;
+  width: 58px;
+  height: 58px;
+  margin: -29px 0 0 -29px;
+  border-radius: 50%;
+  border: 3px solid rgba(239, 228, 204, 0.45);
+  background: #120d18;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--brush);
+  font-size: 24px;
+  color: var(--bone-dim);
+  pointer-events: none;
+}
+
+.sig-node b {
+  font-weight: 400;
+}
+
+.sig-node.next {
+  border-color: var(--fx2);
+  color: #fff;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--fx) 45%, transparent), 0 0 18px var(--fx);
+  animation: sig-beacon 0.7s ease-in-out infinite;
+}
+
+.sig-node.hit {
+  background: var(--fx);
+  border-color: #fff;
+  color: #07060a;
+}
+
+@keyframes sig-beacon {
+  50% {
+    transform: scale(1.1);
+  }
+}
+
+/* --- ASH: strum --- */
+.sig-pad[data-kind='strum'] {
+  height: 240px;
+}
+
+.sig-strings {
+  position: absolute;
+  inset: 16px 22px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.sig-strings i {
+  width: 3px;
+  background: linear-gradient(180deg, var(--fx2), var(--fx));
+  opacity: 0.55;
+}
+
+.sig-arrow {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 44px;
+  line-height: 0.8;
+  color: var(--fx);
+  text-shadow: 0 0 14px var(--fx);
+  pointer-events: none;
+  animation: sig-rise 0.9s linear infinite;
+}
+
+@keyframes sig-rise {
+  from {
+    transform: translateY(26px);
+    opacity: 0.2;
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-26px);
+    opacity: 0.2;
+  }
+}
+
+.sig-zone-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  color: var(--bone-dim);
+  pointer-events: none;
+}
+
+/* --- GRAVE: hold + release --- */
+.sig-pad[data-kind='hold'] {
+  height: 230px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+}
+
+.sig-meter {
+  position: relative;
+  width: 86%;
+  height: 26px;
+  background: #0a070d;
+  border: 2px solid rgba(239, 228, 204, 0.35);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sig-meter .zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  background: repeating-linear-gradient(135deg, rgba(60, 220, 110, 0.75) 0 6px, rgba(60, 220, 110, 0.45) 6px 12px);
+  border-left: 3px solid #fff;
+}
+
+.sig-meter .fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--fx) 55%, #000), var(--fx));
+  transform-origin: left center;
+  transform: scaleX(0);
+  mix-blend-mode: screen;
+}
+
+.sig-holdpad {
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  border: 4px solid var(--fx);
+  background: radial-gradient(circle, color-mix(in srgb, var(--fx) 30%, #0a070d), #0a070d 70%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--brush);
+  font-size: 24px;
+  color: #fff;
+  pointer-events: none;
+}
+
+.sig-holdpad .b {
+  display: none;
+}
+
+.sig-pad.holding .sig-holdpad {
+  transform: scale(0.94);
+  box-shadow: 0 0 26px var(--fx);
+}
+
+.sig-pad.ready .sig-holdpad {
+  border-color: #6dff9a;
+  box-shadow: 0 0 30px #3cdc6e;
+}
+
+.sig-pad.ready .sig-holdpad .a {
+  display: none;
+}
+
+.sig-pad.ready .sig-holdpad .b {
+  display: inline;
+}
+
+/* --- RIOT: eight count --- */
+.sig-pad[data-kind='sequence'] {
+  height: auto;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 4), 1fr);
+  gap: 10px;
+  padding: 16px 14px;
+}
+
+.sig-drum {
+  appearance: none;
+  justify-self: center;
+  width: 100%;
+  max-width: 76px;
+  min-width: 56px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 3px solid rgba(239, 228, 204, 0.3);
+  background: #120d18;
+  color: var(--bone-dim);
+  font-family: var(--brush);
+  font-size: 26px;
+  cursor: pointer;
+  touch-action: none;
+  padding: 0;
+}
+
+.sig-drum b {
+  font-weight: 400;
+  pointer-events: none;
+}
+
+.sig-drum.next {
+  border-color: color-mix(in srgb, var(--fx2) 70%, transparent);
+  border-style: dashed;
+  color: var(--bone);
+}
+
+.sig-drum.now {
+  border-color: #fff;
+  background: color-mix(in srgb, var(--fx) 45%, #120d18);
+  color: #fff;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--fx) 45%, transparent), 0 0 20px var(--fx);
+  animation: sig-beacon 0.5s ease-in-out infinite;
+}
+
+.sig-drum.hit {
+  background: var(--fx);
+  border-color: var(--fx);
+  color: #07060a;
+  opacity: 0.55;
+}
+
+.sig-drum:focus-visible {
+  outline: 3px solid var(--bone);
+  outline-offset: 2px;
+}
+
+/* --- NYX: final chorus --- */
+.sig-pad[data-kind='pulse'] {
+  height: 250px;
+  overflow: hidden;
+}
+
+.sig-target,
+.sig-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.sig-target {
+  /* the thick band IS the timing window */
+  border: 12px solid color-mix(in srgb, var(--fx) 55%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--brush);
+  font-size: 20px;
+  color: transparent;
+}
+
+.sig-pad.open .sig-target {
+  border-color: #fff;
+  color: #fff;
+  box-shadow: 0 0 26px var(--fx), inset 0 0 18px var(--fx);
+}
+
+.sig-ring {
+  border: 4px solid var(--fx2);
+  opacity: 0;
+  box-shadow: 0 0 10px var(--fx);
+}
+
+/* --- timer + result + pause --- */
+.sig-timer {
+  position: relative;
+  width: min(100%, 380px);
+  height: 16px;
+  background: #0a070d;
+  border: 2px solid rgba(239, 228, 204, 0.3);
+}
+
+.sig-timer i {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--fx), var(--fx2));
+  transform-origin: left center;
+}
+
+.sig-timer.low i {
+  background: var(--red);
+}
+
+.sig-timer span {
+  position: absolute;
+  right: 6px;
+  top: -22px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--bone);
+}
+
+.screen.signature .sig-skip {
+  min-height: 48px;
+  min-width: 76px;
+  z-index: 2;
+}
+
+.screen.signature[data-outcome='success'] .sig-pad {
+  border-color: #fff;
+  box-shadow: 0 0 40px var(--fx);
+}
+
+.screen.signature[data-phase='resolve'] .sig-pad {
+  pointer-events: none;
+}
+
+.sig-paused {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 16);
+  padding: calc(var(--u) * 24);
+  background: rgba(5, 3, 8, 0.93);
+}
+
+.sig-paused[hidden] {
+  display: none;
+}
+
+.sig-paused-t {
+  font-family: var(--brush);
+  font-size: calc(var(--u) * 40);
+  color: var(--bone);
+}
+
+.sig-paused .plate.big {
+  font-size: calc(var(--u) * 46);
+}
+
+.screen.signature.calm .sig-node.next,
+.screen.signature.calm .sig-drum.now,
+.screen.signature.calm .sig-arrow,
+.screen.signature.calm .sig-pad.bad,
+.screen.signature.calm .sig-pad.good {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sig-node.next,
+  .sig-drum.now,
+  .sig-arrow,
+  .sig-pad.bad,
+  .sig-pad.good {
+    animation: none;
+  }
+}
+
+/* short portrait screens: keep the pad and timer on screen */
+@media (max-height: 620px) {
+  .sig-head {
+    margin-top: calc(var(--u) * 50);
+  }
+  .sig-name {
+    font-size: calc(var(--u) * 40);
+  }
+  .sig-pad,
+  .sig-pad[data-kind='strum'],
+  .sig-pad[data-kind='hold'],
+  .sig-pad[data-kind='pulse'] {
+    height: 196px;
+  }
+  .sig-holdpad {
+    width: 108px;
+    height: 108px;
+  }
+}
+
+/* short portrait screens: give the character preview the room, the details scroll */
+@media (max-height: 700px) {
+  .select .detail p {
+    display: none;
+  }
+  .select .stage {
+    min-height: calc(var(--u) * 170);
   }
 }

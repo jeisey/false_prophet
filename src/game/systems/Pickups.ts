@@ -174,7 +174,7 @@ export class Pickups {
         const scale = [0, 3, 5, 7, 10, 12, 15];
         const semis = scale[Math.floor(run.xpProgress * scale.length) % scale.length];
         gs.audio('pickup', { volume: 0.18, rate: Math.pow(2, semis / 12) });
-        if (ups > 0) gs.queueLevelUp();
+        void ups; // level-ups open from the modal arbiter in GameScene.update
         break;
       }
       case 'water': {
@@ -216,7 +216,7 @@ export class Pickups {
     if (this.caseUpgrades < 3 && gs.run.availableUpgrades().length > 0) {
       this.caseUpgrades++;
       gs.fx.floatText(c.x, c.y - 40, 'ROAD CASE!', '#ffcf3a', 22);
-      gs.openUpgradeChoice('ROAD CASE');
+      gs.queueUpgradeChoice('ROAD CASE');
     } else {
       this.drop('water', c.x - 14, c.y);
       this.drop('amp', c.x + 14, c.y);

@@ -9,7 +9,10 @@ import { BAND, type MemberId } from '../../data/band';
 import { ENEMIES, type EnemyKind } from '../../data/enemies';
 import { START, SPIRE } from '../../data/island';
 import { TRANSMISSIONS, TUTORIAL_HINTS } from '../../data/lore';
-import { BREAKDOWN, LEVEL_UP_HEAL, PACING, PLAYER, REGEN, RESCUE_HEAL } from '../../config/gameConfig';
+import { BREAKDOWN, LEVEL_UP_HEAL, PACING, PLAYER, REGEN, RESCUE_HEAL, SIGNATURE } from '../../config/gameConfig';
+import { SIGNATURES } from '../../data/signatures';
+import type { Appearance } from '../../data/skins';
+import type { HapticCue } from '../../platform/types';
 import type { SfxName } from '../../audio/sfxBank';
 import type { SfxOptions, AudioEngine } from '../../audio/AudioEngine';
 import { goToMenu } from '../../flow';
@@ -25,11 +28,12 @@ import type { Enemy } from '../enemies/Enemy';
 import { Projectiles } from '../combat/Projectiles';
 import { Combat } from '../combat/Combat';
 import { Weapons } from '../combat/Weapons';
+import { Signatures } from '../combat/Signatures';
 import { BandSystem } from '../entities/Band';
 import { Terrain } from '../world/Terrain';
 import { buildWorld, type WorldVisuals } from '../world/WorldBuilder';
 import type { HudScene } from './HudScene';
-import type { RunState } from '../../state/RunState';
+import type { RunState, SignatureOutcome } from '../../state/RunState';
 import { Autopilot } from '../../debug';
 
 let cachedTerrain: Terrain | null = null;
@@ -52,6 +56,7 @@ export class GameScene extends Phaser.Scene {
   combat!: Combat;
   band!: BandSystem;
   weapons!: Weapons;
+  signatures!: Signatures;
   pickups!: Pickups;
   director!: Director;
   objectives!: Objectives;
@@ -73,7 +78,16 @@ export class GameScene extends Phaser.Scene {
   private camY = START.y;
   private region = '';
   private cullTick = 0;
-  private levelUpOpen = false;
+  /**
+   * The one gameplay modal that may be open. The pause menu and the rescue
+   * sequence are tracked by their own pause reasons; this arbiter guarantees a
+   * level-up card set and a SIGNATURE challenge never replace each other.
+   */
+  private modal: 'none' | 'levelup' | 'signature' = 'none';
+  /** Upgrade choices waiting for a safe modal boundary (road cases). */
+  private queuedChoices: string[] = [];
+  /** Action buttons ignore input until this real-time lock runs out (after a modal). */
+  private inputLockT = 0;
   private pendingStemPulses: { member: MemberId; at: number }[] = [];
   private ending = false;
   private combatT = 0;
@@ -94,7 +108,11 @@ export class GameScene extends Phaser.Scene {
     this.run = run;
     this.started = false;
     this.ending = false;
-    this.levelUpOpen = false;
+    this.modal = 'none';
+    this.queuedChoices = [];
+    this.inputLockT = 0;
+    this.time.paused = false;
+    this.tweens.paused = false;
     this.gameTime = 0;
     this.slowT = this.hitStopT = this.invulnT = 0;
     this.zoom = this.zoomTarget = 1;
@@ -121,6 +139,7 @@ export class GameScene extends Phaser.Scene {
     this.combat = new Combat(this);
     this.band = new BandSystem(this);
     this.weapons = new Weapons(this);
+    this.signatures = new Signatures(this);
     this.pickups = new Pickups(this);
     this.director = new Director(this);
     this.objectives = new Objectives(this);
@@ -147,11 +166,22 @@ export class GameScene extends Phaser.Scene {
     this.setupCamera(layout.state);
     const onLayout = (s: LayoutState) => this.setupCamera(s);
     this.game.events.on('layout', onLayout);
-    const onHidden = () => this.pauseRun('hidden');
+    const onHidden = () => {
+      // backgrounded: nothing stays held, and the run (or the open challenge) freezes
+      this.clearInputs();
+      this.pauseRun('hidden');
+    };
+    const onInputReset = () => this.clearInputs();
     this.game.events.on('page-hidden', onHidden);
+    this.game.events.on('input-reset', onInputReset);
     this.events.once('shutdown', () => {
       this.game.events.off('layout', onLayout);
       this.game.events.off('page-hidden', onHidden);
+      this.game.events.off('input-reset', onInputReset);
+      this.time.paused = false;
+      this.tweens.paused = false;
+      this.modal = 'none';
+      this.queuedChoices = [];
       this.tuningEl?.remove();
       this.tuningEl = null;
       App.ui.hideAudioChip();
@@ -204,7 +234,7 @@ export class GameScene extends Phaser.Scene {
       App.ui.showAudioChip(() => this.retryAudio());
     }
     const L = this.band.leader;
-    this.fx.ring(L.x, L.y, BAND[run.starter].color, 10, 120, 0.8, 'fx_ring_thick');
+    this.fx.ring(L.x, L.y, L.color, 10, 120, 0.8, 'fx_ring_thick');
     this.hud()?.toast(layout.state.touch ? TUTORIAL_HINTS.move : TUTORIAL_HINTS.moveDesktop, '#efe4cc', 3.2);
     this.time.delayedCall(2600, () => this.hud()?.transmission(TRANSMISSIONS.start.from, TRANSMISSIONS.start.text));
   }
@@ -245,8 +275,48 @@ export class GameScene extends Phaser.Scene {
     return App.audio;
   }
 
-  haptic(p: number | number[]): void {
-    App.haptic(p);
+  haptic(cue: HapticCue): void {
+    App.haptic(cue);
+  }
+
+  /** A member's cosmetic appearance for this run (skin art + effect accents). */
+  look(id: MemberId): Appearance {
+    return App.look(id);
+  }
+
+  get levelUpOpen(): boolean {
+    return this.modal === 'levelup';
+  }
+
+  get signatureOpen(): boolean {
+    return this.modal === 'signature';
+  }
+
+  /**
+   * Drop every held input: stick vector, queued SOLO / BREAKDOWN presses and
+   * keyboard state. Called when a modal opens or closes, on background, blur,
+   * resize and restart so nothing can be "stuck down" or fire late.
+   */
+  clearInputs(): void {
+    this.input2.x = this.input2.y = 0;
+    this.input2.solo = this.input2.breakdown = false;
+    this.hud()?.resetJoystick();
+    this.input.keyboard?.resetKeys();
+  }
+
+  /**
+   * Hard freeze boundary. Besides skipping the simulation step, the scene
+   * clock and tween manager stop, so delayed gameplay callbacks (rescue
+   * release, full-band shockwave, modal re-arm…) cannot fire behind a modal.
+   */
+  private applyFreeze(frozen: boolean): void {
+    if (this.time.paused !== frozen) this.time.paused = frozen;
+    if (this.tweens.paused !== frozen) this.tweens.paused = frozen;
+  }
+
+  private get hardFrozen(): boolean {
+    const run = this.run;
+    return run.pausedBy('menu') || run.pausedBy('levelup') || run.pausedBy('hidden') || run.pausedBy('signature');
   }
 
   invulnFlash(): boolean {
@@ -288,6 +358,9 @@ export class GameScene extends Phaser.Scene {
     if (this.invulnT > 0 || !this.run.isRunning || this.ending || (App as any).god) return false;
     let dmg = amount;
     if (this.band.resistT > 0) dmg *= 0.6;
+    if (this.band.wardT > 0) dmg *= this.band.wardMul;
+    // RunState.damage() arms the once-per-run SIGNATURE when this hit crosses
+    // below 50% HP without being lethal; update() opens it at a safe boundary.
     const dealt = this.run.damage(dmg);
     if (App.debug) {
       this.damageLog.push({ t: Math.round(this.run.elapsed), src, dmg: Math.round(dealt) });
@@ -303,7 +376,7 @@ export class GameScene extends Phaser.Scene {
     this.fx.flash(0xff1a1a, Math.min(0.35, 0.08 + dealt / 80), 160);
     this.fx.shake(Math.min(0.012, 0.003 + dealt / 2500), 140);
     this.fx.sparks(L.x, L.y - 20, 0xff3a3a, 5);
-    if (dealt >= 14) this.haptic(40);
+    if (dealt >= 14) this.haptic('hurt');
     if (this.run.phase === 'defeat') this.gameOver();
     return true;
   }
@@ -315,23 +388,26 @@ export class GameScene extends Phaser.Scene {
     this.audio('graze', { volume: 0.15 });
   }
 
-  queueLevelUp(): void {
-    // processed in update so several shards in one frame open one card set
+  /** Ask for an upgrade card set (road cases). Opens at the next safe modal boundary. */
+  queueUpgradeChoice(title: string): void {
+    if (this.run.isOver || this.ending) return;
+    this.queuedChoices.push(title);
   }
 
-  openUpgradeChoice(title: string): void {
-    if (this.run.isOver) return;
+  private openUpgradeChoice(title: string): void {
+    if (this.run.isOver || this.modal !== 'none') return;
     const choices = this.run.rollUpgradeChoices(3);
     if (choices.length === 0) {
       this.run.pendingLevelUps = 0;
       return;
     }
-    this.levelUpOpen = true;
+    this.modal = 'levelup';
     this.run.pause('levelup');
+    this.applyFreeze(true);
     if (title === 'LEVEL UP') this.run.heal(this.run.maxHp * LEVEL_UP_HEAL);
-    this.input2.x = this.input2.y = 0;
-    this.hud()?.resetJoystick();
-    const accent = BAND[this.run.starter].color;
+    this.clearInputs();
+    this.hud()?.setInputBlocked(true);
+    const accent = this.band.leader.color;
     this.fx.ring(this.band.leader.x, this.band.leader.y - 20, accent, 10, 90, 0.4);
     App.ui.showLevelUp(choices, title === 'LEVEL UP' ? `LEVEL ${this.run.level}` : title, (id) => {
       const wasLevel = title === 'LEVEL UP';
@@ -341,27 +417,97 @@ export class GameScene extends Phaser.Scene {
       App.ui.clear();
       this.hud()?.upgradeTaken(id);
       this.run.resume('levelup');
-      this.time.delayedCall(250, () => (this.levelUpOpen = false));
+      this.afterModal();
+      // brief re-arm so the tap that chose a card cannot open the next modal
+      this.time.delayedCall(250, () => {
+        if (this.modal === 'levelup') this.modal = 'none';
+      });
     });
+  }
+
+  /** Shared modal exit: inputs clean, beat observation re-aligned, no catch-up. */
+  private afterModal(): void {
+    this.clearInputs();
+    this.hud()?.setInputBlocked(false);
+    this.inputLockT = SIGNATURE.inputLock;
+    // The music kept playing while the simulation was frozen: skip the beats
+    // that passed instead of replaying them as a burst of attacks.
+    this.beat.resync();
+    this.applyFreeze(this.hardFrozen);
+  }
+
+  // ------------------------------------------------------------------ signature
+
+  /**
+   * Open the starter's SIGNATURE challenge. The single attempt is consumed
+   * here, whatever happens next (success, failure, timeout, skip, quit).
+   */
+  private openSignature(): void {
+    const run = this.run;
+    if (this.modal !== 'none' || !run.openSignature()) return;
+    this.modal = 'signature';
+    run.pause('signature');
+    this.applyFreeze(true);
+    // the frozen frame must not be stuck on a white hit-flash behind the overlay
+    this.band.leader.sprite.clearTint();
+    this.clearInputs();
+    this.hud()?.setInputBlocked(true);
+    // Keep the AudioContext running (challenge SFX need it) and the five-stem
+    // transport untouched; the music just drops back, muffled.
+    App.audio.setMuffled(true);
+    App.audio.setMusicDuck(SIGNATURE.musicDuck);
+    App.ui.showSignature(SIGNATURES[run.starter], this.look(run.starter), {
+      onDone: (outcome) => this.closeSignature(outcome),
+      onQuit: () => goToMenu(),
+    });
+  }
+
+  private closeSignature(outcome: SignatureOutcome): void {
+    const run = this.run;
+    if (this.modal !== 'signature') return;
+    run.resolveSignature(outcome);
+    App.ui.clear();
+    // release ONLY this overlay's pause: a menu / background pause that is
+    // still active keeps holding the run (and any pending reward)
+    run.resume('signature');
+    this.modal = 'none';
+    App.audio.setMusicDuck(1);
+    if (!run.isPaused) App.audio.setMuffled(false);
+    this.afterModal();
+    // explicit, bounded re-entry grace on EVERY outcome so the player is never
+    // hit on the first frame back (no reward, no penalty, just a fair return)
+    this.invulnT = Math.max(this.invulnT, SIGNATURE.reentryGrace);
+    if (outcome !== 'success') {
+      this.hud()?.toast(outcome === 'skip' ? 'SIGNATURE SKIPPED' : 'SIGNATURE MISSED', '#b9ab8c', 1.6);
+    }
   }
 
   // ------------------------------------------------------------------ pause
 
   togglePause(): void {
     if (this.run.isOver || !this.started || this.levelUpOpen) return;
+    // an open challenge owns Esc / P / Back itself (it pauses in place)
+    if (this.signatureOpen) return;
     if (this.run.pausedBy('menu')) this.resumeRun();
     else this.pauseRun('menu');
   }
 
   pauseRun(reason: 'menu' | 'hidden'): void {
     if (!this.started || this.run.isOver || this.levelUpOpen) return;
+    if (this.signatureOpen) {
+      // never stack the pause menu on the challenge: freeze the challenge
+      // itself and let it show its own RESUME affordance
+      App.ui.pauseSignature();
+      return;
+    }
     if (reason === 'hidden') {
       // treat page-hide like opening the pause menu: nothing advances while away
       if (this.run.pausedBy('menu')) return;
     }
     this.run.pause('menu');
-    this.input2.x = this.input2.y = 0;
-    this.hud()?.resetJoystick();
+    this.applyFreeze(true);
+    this.clearInputs();
+    this.hud()?.setInputBlocked(true);
     App.audio.setMuffled(true);
     App.ui.showPause(
       () => this.resumeRun(),
@@ -380,6 +526,7 @@ export class GameScene extends Phaser.Scene {
     if (App.audio.status !== 'running' && this.started) App.ui.showAudioChip(() => this.retryAudio());
     this.run.resume('menu');
     this.run.resume('hidden');
+    this.afterModal();
   }
 
   // ------------------------------------------------------------------ story beats
@@ -391,13 +538,14 @@ export class GameScene extends Phaser.Scene {
     run.pause('rescue');
     this.slowMo(0.12, 1.5);
     this.time.delayedCall(1500, () => run.resume('rescue'));
-    this.fx.ring(x, y - 40, m.color, 20, 260, 0.9, 'fx_ring_thick');
-    this.fx.ring(x, y - 40, 0xffffff, 10, 160, 0.6);
-    this.fx.flash(m.color, 0.3, 300);
+    const look = this.look(member);
+    this.fx.ring(x, y - 40, look.fx, 20, 260, 0.9, 'fx_ring_thick');
+    this.fx.ring(x, y - 40, look.fx2, 10, 160, 0.6);
+    this.fx.flash(look.fx, 0.3, 300);
     this.fx.shake(0.01, 350);
     this.audio('siphonBreak', { volume: 0.9 });
     this.audio('rescue', { volume: 0.8 });
-    this.haptic([50, 30, 90]);
+    this.haptic('rescue');
     run.heal(run.maxHp * RESCUE_HEAL);
     const comp = this.band.addMember(member, x, y);
     const at = App.audio.setStemActive(member, true);
@@ -418,11 +566,11 @@ export class GameScene extends Phaser.Scene {
     this.audio('breakdown', { volume: 0.7 });
     this.fx.flash(0xffffff, 0.4, 400);
     this.fx.shake(0.012, 500);
-    this.haptic([60, 40, 60, 40, 120]);
+    this.haptic('breakdown');
     // the island flinches at the combined resonance
     this.combat.areaDamage(L.x, L.y, 520, 80, L.id, { knock: 500, noOctave: true });
     for (const id of ['lead', 'rhythm', 'bass', 'drums', 'vocals'] as MemberId[]) {
-      this.fx.ring(L.x, L.y - 20, BAND[id].color, 20, 300 + Math.random() * 200, 0.9, 'fx_ring_thick', 0.8);
+      this.fx.ring(L.x, L.y - 20, this.look(id).fx, 20, 300 + Math.random() * 200, 0.9, 'fx_ring_thick', 0.8);
     }
     this.objectives.openSpire();
     this.time.delayedCall(3500, () => this.hud()?.transmission(TRANSMISSIONS.fullBand.from, TRANSMISSIONS.fullBand.text));
@@ -451,7 +599,7 @@ export class GameScene extends Phaser.Scene {
     const isBest = App.store.recordVictory(this.run.starter, this.run.timeRemaining);
     this.audio('victory', { volume: 0.9 });
     this.audio('portal', { volume: 0.7 });
-    this.haptic([80, 50, 80, 50, 200]);
+    this.haptic('victory');
     this.fx.flash(0x2fe6ff, 0.5, 600);
     for (const m of this.band.members) {
       this.tweens.add({ targets: m.sprite, alpha: 0, scale: 0.05, x: SPIRE.portal.x, y: SPIRE.portal.y, duration: 900, delay: Math.random() * 300 });
@@ -471,7 +619,7 @@ export class GameScene extends Phaser.Scene {
     this.hud()?.hideControls();
     this.audio('gameOver', { volume: 0.9 });
     App.audio.fadeOutMusic(3);
-    this.haptic([200, 100, 300]);
+    this.haptic('defeat');
     // siphon beams rip the band into the sky
     for (const m of this.band.members) {
       this.fx.ring(m.x, m.y - 20, 0xff2a2a, 60, 4, 1.2, 'fx_ring_thick');
@@ -503,7 +651,12 @@ export class GameScene extends Phaser.Scene {
     const perf0 = performance.now();
     const realDt = Math.min(0.05, delta / 1000);
     const run = this.run;
-    const frozen = run.pausedBy('menu') || run.pausedBy('levelup') || run.pausedBy('hidden');
+    // Hard freeze: pause menu, level-up cards, app hidden and the SIGNATURE
+    // challenge all stop the whole simulation (the rescue sequence does not —
+    // it only holds the clock while the world plays in slow motion).
+    const frozen = this.hardFrozen;
+    this.applyFreeze(this.started && frozen);
+    if (this.inputLockT > 0) this.inputLockT -= realDt;
 
     this.profT = performance.now();
     this.readInput();
@@ -512,6 +665,10 @@ export class GameScene extends Phaser.Scene {
       this.hud()?.sync(this);
       return;
     }
+
+    // A cleared SIGNATURE pays out exactly once, on the first step where
+    // gameplay is genuinely running again.
+    if (!this.ending && run.takeSignatureReward()) this.signatures.execute(this.band.leader);
 
     // time scaling: slow-mo (rescue/breakdown), hit-stop, test speed
     let scale = App.speed;
@@ -586,9 +743,14 @@ export class GameScene extends Phaser.Scene {
     // the island surges at ~9:30
     if (!run.surgeTriggered && run.timeRemaining <= PACING.surgeAtRemaining) this.triggerSurge();
 
-    // level-ups (one card set at a time, never during slow-mo moments)
-    if (run.pendingLevelUps > 0 && !this.levelUpOpen && this.slowT <= 0 && !this.ending && !run.pausedBy('rescue')) {
-      this.openUpgradeChoice('LEVEL UP');
+    // Modal arbitration — one modal at a time, opened only at a safe boundary
+    // (never during the rescue sequence / slow-mo, never over the pause menu,
+    // never once the run is ending). A pending SIGNATURE goes first; upgrade
+    // choices are never lost, they simply wait their turn.
+    if (this.modal === 'none' && this.slowT <= 0 && !this.ending && !run.isOver && !run.pausedBy('rescue')) {
+      if (run.signaturePending) this.openSignature();
+      else if (this.queuedChoices.length > 0) this.openUpgradeChoice(this.queuedChoices.shift()!);
+      else if (run.pendingLevelUps > 0) this.openUpgradeChoice('LEVEL UP');
     }
 
     // stem entrance pulses land exactly when the audio reaches the bar line
@@ -629,7 +791,7 @@ export class GameScene extends Phaser.Scene {
 
   private stemPulse(member: MemberId): void {
     const m = this.band.get(member) ?? this.band.leader;
-    const col = BAND[member].color;
+    const col = this.look(member).fx;
     this.fx.ring(m.x, m.y - 20, col, 10, 180, 0.7, 'fx_ring_thick');
     this.fx.ring(m.x, m.y - 20, col, 40, 300, 1.0, 'fx_ring', 0.6);
     this.fx.musicNotes(m.x, m.y - 40, col, 6);
@@ -661,8 +823,20 @@ export class GameScene extends Phaser.Scene {
     }
     this.input2.x = x;
     this.input2.y = y;
-    if (Phaser.Input.Keyboard.JustDown(k.SPACE)) this.input2.solo = true;
-    if (Phaser.Input.Keyboard.JustDown(k.SHIFT)) this.input2.breakdown = true;
+    // always consume the edge so a key pressed behind a modal cannot fire later
+    const solo = Phaser.Input.Keyboard.JustDown(k.SPACE);
+    const breakdown = Phaser.Input.Keyboard.JustDown(k.SHIFT);
+    if (this.inputLockT > 0 || this.modal !== 'none' || this.run.isPaused) {
+      this.input2.solo = this.input2.breakdown = false;
+      return;
+    }
+    if (solo) this.input2.solo = true;
+    if (breakdown) this.input2.breakdown = true;
+  }
+
+  /** Debug/test: modal + freeze state. */
+  modalState(): { modal: string; queued: number; timePaused: boolean; tweensPaused: boolean; invuln: number; inputLock: number } {
+    return { modal: this.modal, queued: this.queuedChoices.length, timePaused: this.time.paused, tweensPaused: this.tweens.paused, invuln: Math.max(0, this.invulnT), inputLock: Math.max(0, this.inputLockT) };
   }
 
   private updateCamera(realDt: number): void {

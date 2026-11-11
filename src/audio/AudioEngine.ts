@@ -99,6 +99,8 @@ export class AudioEngine {
   transportRunning = false;
 
   private musicVolume: number = AUDIO_MIX.defaultMusicVolume;
+  /** Temporary music attenuation (SIGNATURE challenge); 1 = none. */
+  private musicDuck = 1;
   private sfxVolume: number = AUDIO_MIX.defaultSfxVolume;
   private muted = false;
 
@@ -226,7 +228,7 @@ export class AudioEngine {
     this.pauseFilter.frequency.value = AUDIO_MIX.openLowpassHz;
     this.surgeGain = ctx.createGain();
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = this.musicVolume;
+    this.musicBus.gain.value = this.musicVolume * this.musicDuck;
 
     this.musicBus.connect(this.surgeGain);
     if (this.deps.bypassDynamics) this.surgeGain.connect(this.fadeGain);
@@ -262,6 +264,8 @@ export class AudioEngine {
     this.stopSources();
     this.activeStems.clear();
     this.suppressedStems.clear();
+    // a new run never inherits a duck from an abandoned challenge
+    this.musicDuck = 1;
     for (const s of initialStems) this.activeStems.add(s);
 
     if (!this.ctx || this.status !== 'ready' || this.buffers.size !== STEM_IDS.length) {
@@ -292,6 +296,7 @@ export class AudioEngine {
     this.rampParam(this.surgeGain!.gain, 1, 0.01);
     this.pauseFilter!.frequency.cancelScheduledValues(ctx.currentTime);
     this.pauseFilter!.frequency.setValueAtTime(AUDIO_MIX.openLowpassHz, ctx.currentTime);
+    this.rampParam(this.musicBus!.gain, this.musicVolume, 0.01);
 
     for (const id of STEM_IDS) {
       const src = ctx.createBufferSource();
@@ -507,7 +512,21 @@ export class AudioEngine {
 
   setMusicVolume(v: number): void {
     this.musicVolume = clamp01(v);
-    if (this.musicBus) this.rampParam(this.musicBus.gain, this.musicVolume, AUDIO_MIX.volumeRamp);
+    if (this.musicBus) this.rampParam(this.musicBus.gain, this.musicVolume * this.musicDuck, AUDIO_MIX.volumeRamp);
+  }
+
+  /**
+   * Duck the music under a modal mini-game WITHOUT touching the transport:
+   * all five stems keep playing in sync and the AudioContext stays running so
+   * challenge SFX are audible. 1 restores the user's level.
+   */
+  setMusicDuck(level: number, seconds = 0.2): void {
+    this.musicDuck = clamp01(level);
+    if (this.musicBus) this.rampParam(this.musicBus.gain, this.musicVolume * this.musicDuck, seconds);
+  }
+
+  get musicDuckLevel(): number {
+    return this.musicDuck;
   }
 
   setSfxVolume(v: number): void {

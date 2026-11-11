@@ -3,7 +3,9 @@
  * Interrupted runs are intentionally NOT saved — a run is one focused session.
  */
 import { AUDIO_MIX } from '../config/audioConfig';
+import { JOYSTICK } from '../config/gameConfig';
 import type { MemberId } from '../data/band';
+import { DEFAULT_LOADOUT, isValidSkin, sanitizeLoadout, type Loadout, type SkinId } from '../data/skins';
 
 export interface Settings {
   musicVolume: number;
@@ -15,6 +17,10 @@ export interface Settings {
   damageNumbers: boolean;
   /** Play the crash intro before every run (otherwise only until it has been seen). */
   introAlways: boolean;
+  /** Joystick sensitivity: higher = less thumb travel for full speed. */
+  stickSensitivity: number;
+  /** Selected cosmetic skin per band member (validated against the skin registry). */
+  skins: Loadout;
 }
 
 export interface Progress {
@@ -32,8 +38,10 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-const SETTINGS_KEY = 'fp-breakdown.settings.v1';
-const PROGRESS_KEY = 'fp-breakdown.progress.v1';
+export const SETTINGS_KEY = 'fp-breakdown.settings.v1';
+export const PROGRESS_KEY = 'fp-breakdown.progress.v1';
+/** Every localStorage key this game owns (mirrored to native storage in the app). */
+export const STORAGE_KEYS: readonly string[] = [SETTINGS_KEY, PROGRESS_KEY];
 
 export const DEFAULT_SETTINGS: Settings = {
   musicVolume: AUDIO_MIX.defaultMusicVolume,
@@ -44,6 +52,8 @@ export const DEFAULT_SETTINGS: Settings = {
   haptics: true,
   damageNumbers: true,
   introAlways: false,
+  stickSensitivity: JOYSTICK.sensitivityDefault,
+  skins: { ...DEFAULT_LOADOUT },
 };
 
 export const DEFAULT_PROGRESS: Progress = {
@@ -71,8 +81,12 @@ export class Store {
   settings: Settings;
   progress: Progress;
   private listeners = new Set<(s: Settings) => void>();
+  /** Optional write-through hook (the native shell mirrors saves to durable storage). */
+  onWrite: ((key: string, json: string) => void) | null = null;
 
   constructor(private storage: StorageLike | null = safeStorage()) {
+    // Old saves simply lack the newer fields and pick up the defaults; saved
+    // values are validated in sanitize() (unknown skin ids fall back to Original).
     this.settings = { ...DEFAULT_SETTINGS, ...this.read<Partial<Settings>>(SETTINGS_KEY) };
     const p = this.read<Partial<Progress>>(PROGRESS_KEY);
     this.progress = {
@@ -95,10 +109,18 @@ export class Store {
 
   private write(key: string, value: unknown): void {
     if (!this.storage) return;
+    let json: string;
     try {
-      this.storage.setItem(key, JSON.stringify(value));
+      json = JSON.stringify(value);
+      this.storage.setItem(key, json);
     } catch {
       /* quota / private mode: ignore */
+      return;
+    }
+    try {
+      this.onWrite?.(key, json);
+    } catch {
+      /* mirror is best-effort */
     }
   }
 
@@ -112,6 +134,18 @@ export class Store {
     s.haptics = s.haptics !== false;
     s.damageNumbers = s.damageNumbers !== false;
     s.introAlways = !!s.introAlways;
+    const sens = Number(s.stickSensitivity);
+    s.stickSensitivity = Number.isFinite(sens)
+      ? Math.max(JOYSTICK.sensitivityMin, Math.min(JOYSTICK.sensitivityMax, sens))
+      : JOYSTICK.sensitivityDefault;
+    s.skins = sanitizeLoadout(s.skins);
+  }
+
+  /** Choose a member's cosmetic skin (ignored if the id is not one of that member's skins). */
+  setSkin(member: MemberId, skin: SkinId): boolean {
+    if (!isValidSkin(member, skin)) return false;
+    this.updateSettings({ skins: { ...this.settings.skins, [member]: skin } });
+    return true;
   }
 
   updateSettings(patch: Partial<Settings>): void {

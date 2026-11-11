@@ -4,9 +4,12 @@
  * enemies, never stack on the leader and can never get lost.
  */
 import Phaser from 'phaser';
-import { BAND, type MemberId } from '../../data/band';
+import type { MemberId } from '../../data/band';
 import { ATTACKS } from '../../data/attacks';
+import type { Appearance } from '../../data/skins';
 import { COMPANION, PICKUPS, PLAYER } from '../../config/gameConfig';
+import { approachVelocity } from '../../input/movement';
+import { MUSICIAN_FRAME } from '../art/characters';
 import { T } from '../art/atlas';
 import { INV_RES, setFrame } from '../sceneUtil';
 import { DEPTH } from '../systems/Fx';
@@ -44,6 +47,8 @@ export class Musician {
     scene: Phaser.Scene,
     x: number,
     y: number,
+    /** Cosmetic appearance (skin art + effect accent) from the run's loadout. */
+    public readonly look: Appearance,
   ) {
     this.x = x;
     this.y = y;
@@ -51,13 +56,19 @@ export class Musician {
     this.marker = scene.add
       .image(x, y, ...T(isLeader ? 'fx_ring' : 'fx_glow'))
       .setDepth(DEPTH.shadow + 1)
-      .setTint(BAND[id].color)
+      .setTint(look.fx)
       .setBlendMode(Phaser.BlendModes.ADD);
-    this.sprite = scene.add.image(x, y, ...T(`m_${id}_idle0`)).setOrigin(0.5, 84 / 88);
+    this.sprite = scene.add.image(x, y, ...T(look.sprite('idle0'))).setOrigin(MUSICIAN_FRAME.originX, MUSICIAN_FRAME.originY);
   }
 
+  /** Cosmetic effect accent for this member's attacks and particles. */
   get color(): number {
-    return BAND[this.id].color;
+    return this.look.fx;
+  }
+
+  /** Cosmetic highlight accent. */
+  get color2(): number {
+    return this.look.fx2;
   }
 }
 
@@ -73,6 +84,12 @@ export class BandSystem {
   /** SHREDSTORM plants the guitarist. */
   moveMul = 1;
   lockT = 0;
+  /** VEX signature: brief movement haste (seconds left / multiplier). */
+  hasteT = 0;
+  hasteMul = 1;
+  /** NYX signature: brief damage reduction (seconds left / damage-taken multiplier). */
+  wardT = 0;
+  wardMul = 1;
   private shoveX = 0;
   private shoveY = 0;
   private formationT = 0;
@@ -80,7 +97,7 @@ export class BandSystem {
   constructor(private gs: GameScene) {}
 
   create(starter: MemberId, x: number, y: number): void {
-    this.leader = new Musician(starter, true, this.gs, x, y);
+    this.leader = new Musician(starter, true, this.gs, x, y, this.gs.look(starter));
     this.members = [this.leader];
   }
 
@@ -89,7 +106,7 @@ export class BandSystem {
   }
 
   addMember(id: MemberId, x: number, y: number): Musician {
-    const m = new Musician(id, false, this.gs, x, y);
+    const m = new Musician(id, false, this.gs, x, y, this.gs.look(id));
     m.slot = this.members.length - 1;
     m.joinT = 0.6;
     m.cd = 0.8;
@@ -175,18 +192,22 @@ export class BandSystem {
     this.gearT -= dt;
     this.lockT -= dt;
     this.formationT -= dt;
+    this.hasteT -= dt;
+    this.wardT -= dt;
     this.overdriveHeat = Math.max(0, this.overdriveHeat - dt * 2.5);
 
     // ---- leader movement
     const mag = Math.min(1, Math.hypot(ix, iy));
     const od = run.mods.overdrive && this.overdriveT > 0 ? 1 + run.mods.overdrive.moveSpeed : 1;
-    const speed = PLAYER.speed * run.mods.moveSpeedMul * od * this.moveMul * gs.terrain.speedFactor(L.x, L.y);
+    const haste = this.hasteT > 0 ? this.hasteMul : 1;
+    const speed = PLAYER.speed * run.mods.moveSpeedMul * od * this.moveMul * haste * gs.terrain.speedFactor(L.x, L.y);
     const locked = this.lockT > 0;
     const tx = locked ? 0 : ix * speed;
     const ty = locked ? 0 : iy * speed;
-    const a = Math.min(1, PLAYER.accel * dt);
-    L.vx += (tx - L.vx) * a;
-    L.vy += (ty - L.vy) * a;
+    // frame-rate independent response: same feel at 30 / 60 / 120 Hz
+    const v = approachVelocity({ x: L.vx, y: L.vy }, { x: tx, y: ty }, dt, PLAYER.accel, PLAYER.brake);
+    L.vx = v.x;
+    L.vy = v.y;
     const mx = L.vx * dt + this.shoveX * dt;
     const my = L.vy * dt + this.shoveY * dt;
     this.shoveX *= Math.pow(0.001, dt);
@@ -287,7 +308,7 @@ export class BandSystem {
     if (m.atkT > 0) f = 'atk';
     else if (m.moving && !m.frozen) f = `run${Math.floor(beat * 4) % 4}`;
     else f = Math.floor(beat) % 2 ? 'idle1' : 'idle0';
-    const key = `m_${m.id}_${f}`;
+    const key = m.look.spritePrefix + f;
     if (key !== m.lastFrame) {
       m.lastFrame = key;
       setFrame(m.sprite, key);

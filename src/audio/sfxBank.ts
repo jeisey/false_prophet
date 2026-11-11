@@ -39,7 +39,16 @@ export type SfxName =
   | 'brass'
   | 'graze'
   | 'shield'
-  | 'gate';
+  | 'gate'
+  // SIGNATURE challenge cues
+  | 'sigOpen'
+  | 'sigFret'
+  | 'sigCharge'
+  | 'sigTom'
+  | 'sigVox'
+  | 'sigBad'
+  | 'sigWin'
+  | 'sigFail';
 
 type Buf = Float32Array;
 
@@ -311,6 +320,68 @@ export function buildSfxBank(sr: number): Record<SfxName, Buf> {
     0.85,
   );
   bank.gate = norm(fadeOut(mix([hp(noiseBurst(0.08, 50, 141), 4000), 0.6], [tone(83, 0.08, 40, 'sq'), 0.25])), 0.35);
+
+  // --- SIGNATURE challenge (instrument-flavoured input cues; pitched in E minor) ---
+  bank.sigOpen = norm(
+    fadeOut(mix([sweep(0.45, 82, 330, 2.2, 'saw'), 0.5], [hp(noiseBurst(0.45, 4, 161), 2200), 0.3], [tone(52, 0.5, 5, 'sq', 0.004), 0.35, 0.05]), 0.08),
+    0.6,
+  );
+  {
+    // plucked lead-guitar note (E4): bright pick attack over a decaying square/saw blend
+    const b = mk(0.34);
+    const f = hz(64);
+    let ph = 0;
+    const r = new Rng(163);
+    for (let i = 0; i < b.length; i++) {
+      const t = i / sr;
+      ph += f / sr;
+      ph -= Math.floor(ph);
+      const body = (2 * ph - 1) * 0.6 + (ph < 0.5 ? 0.4 : -0.4);
+      const pick = r.next() * Math.exp(-t * 220) * 0.8;
+      b[i] = Math.tanh((body * Math.exp(-t * 9) + pick) * 2.2) * Math.min(1, t / 0.002);
+    }
+    bank.sigFret = norm(fadeOut(lp(b, 4200), 0.03), 0.6);
+  }
+  {
+    // bass charge: a sub tone swelling and rising for as long as the hold window
+    const b = mk(2.2);
+    let ph = 0;
+    for (let i = 0; i < b.length; i++) {
+      const t = i / sr;
+      const f = 41.2 * (1 + 0.5 * (t / 2.2));
+      ph += f / sr;
+      ph -= Math.floor(ph);
+      const env = Math.min(1, t / 0.08) * (0.35 + 0.65 * (t / 2.2));
+      b[i] = Math.tanh((Math.sin(TAU * ph) + 0.35 * Math.sin(TAU * ph * 2)) * 1.6) * env;
+    }
+    bank.sigCharge = norm(fadeOut(lp(b, 900), 0.06), 0.7);
+  }
+  bank.sigTom = norm(fadeOut(mix([sweep(0.26, 196, 98, 11), 1], [lp(noiseBurst(0.02, 200, 165), 2400), 0.35])), 0.75);
+  {
+    // sung "ah" (G4): two formant-ish partial stacks with slow vibrato
+    const b = mk(0.42);
+    const f = hz(67);
+    let ph = 0;
+    for (let i = 0; i < b.length; i++) {
+      const t = i / sr;
+      ph += (f * (1 + 0.012 * Math.sin(TAU * 5.5 * t))) / sr;
+      ph -= Math.floor(ph);
+      let v = 0;
+      for (let k = 1; k <= 8; k++) {
+        const fk = f * k;
+        const formant = Math.exp(-(((fk - 800) / 420) ** 2)) + 0.6 * Math.exp(-(((fk - 1250) / 520) ** 2)) + 0.12;
+        v += (Math.sin(TAU * ph * k) * formant) / k;
+      }
+      b[i] = v * Math.min(1, t / 0.025) * Math.exp(-t * 3.2);
+    }
+    bank.sigVox = norm(fadeOut(b, 0.08), 0.6);
+  }
+  bank.sigBad = norm(fadeOut(mix([sweep(0.14, 150, 92, 16, 'sq'), 0.7], [lp(noiseBurst(0.06, 70, 167), 900), 0.5])), 0.45);
+  bank.sigWin = norm(
+    mix([powerChord(40, 0.9, 2.6, 7), 0.75], [powerChord(52, 0.8, 3, 6), 0.45, 0.06], [tone(88, 0.5, 5, 'tri', 0.006), 0.3, 0.1], [hp(noiseBurst(0.6, 5, 169), 3200), 0.25]),
+    0.8,
+  );
+  bank.sigFail = norm(fadeOut(mix([sweep(0.5, 220, 70, 5, 'saw'), 0.6], [lp(noiseBurst(0.3, 12, 171), 700), 0.45]), 0.1), 0.55);
 
   // --- UI ---
   bank.uiClick = norm(fadeOut(mix([tone(83, 0.05, 60, 'sq'), 0.4], [hp(noiseBurst(0.02, 200, 151), 3000), 0.3])), 0.35);
