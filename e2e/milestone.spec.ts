@@ -192,6 +192,12 @@ test.describe('character skins', () => {
     for (const m of MEMBERS) {
       expect(looks.members[m].frame).toMatch(new RegExp(`^m_${m}_winterstorm_`));
       expect(looks.hudRoster[m]).toBe(`portrait_${m}_winterstorm`);
+      // the whole portrait fills its roster box (it once showed only a quarter)
+      const fit = looks.hudRosterFit[m];
+      expect(fit.w).toBeGreaterThan(fit.boxW * 0.9);
+      expect(fit.w).toBeLessThanOrEqual(fit.boxW);
+      expect(fit.h).toBeGreaterThan(fit.boxH * 0.9);
+      expect(fit.h).toBeLessThanOrEqual(fit.boxH);
     }
     expect(looks.hudSolo).toBe('solo_lead_winterstorm');
     expect(errors).toEqual([]);

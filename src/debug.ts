@@ -260,6 +260,15 @@ export function installDebugHooks(): void {
         hudPortrait: hud?.portrait?.frame?.name ?? null,
         hudSolo: hud?.soloEmblem?.frame?.name ?? null,
         hudRoster: hud?.indicators ? Object.fromEntries(hud.indicators.map((i: any) => [i.id, i.pic.frame.name])) : {},
+        // on-screen size of the visible part of each roster portrait, next to its box
+        hudRosterFit: hud?.indicators
+          ? Object.fromEntries(
+              hud.indicators.map((i: any) => {
+                const part = i.pic.isCropped ? i.pic._crop : i.pic.frame;
+                return [i.id, { w: part.width * i.pic.scaleX, h: part.height * i.pic.scaleY, boxW: i.frame.width, boxH: i.frame.height }];
+              }),
+            )
+          : {},
         shotTints: g ? [...new Set(g.shots.player.filter((q) => q.active).map((q) => q.color))] : [],
       };
     },
