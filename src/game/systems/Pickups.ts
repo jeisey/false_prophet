@@ -3,7 +3,6 @@
  */
 import Phaser from 'phaser';
 import { BAND } from '../../data/band';
-import { ROAD_CASES } from '../../data/island';
 import { BREAKDOWN, PICKUPS, PLAYER } from '../../config/gameConfig';
 import { T } from '../art/atlas';
 import { INV_RES } from '../sceneUtil';
@@ -45,7 +44,7 @@ export class Pickups {
   constructor(private gs: GameScene) {}
 
   createRoadCases(): void {
-    for (const [x, y] of ROAD_CASES) {
+    for (const [x, y] of this.gs.stage.map.roadCases) {
       const glow = this.gs.add.image(x, y - 10, ...T('fx_glow')).setTint(0xffcf3a).setBlendMode(Phaser.BlendModes.ADD).setScale(1.3 * INV_RES).setAlpha(0.45).setDepth(DEPTH.pickup);
       const sprite = this.gs.add.image(x, y, ...T('pk_case')).setOrigin(0.5, 0.85).setScale(INV_RES).setDepth(y);
       this.cases.push({ x, y, open: false, sprite, glow });
@@ -174,7 +173,7 @@ export class Pickups {
         const scale = [0, 3, 5, 7, 10, 12, 15];
         const semis = scale[Math.floor(run.xpProgress * scale.length) % scale.length];
         gs.audio('pickup', { volume: 0.18, rate: Math.pow(2, semis / 12) });
-        if (ups > 0) gs.queueLevelUp();
+        void ups; // level-ups open from the modal arbiter in GameScene.update
         break;
       }
       case 'water': {
@@ -216,7 +215,7 @@ export class Pickups {
     if (this.caseUpgrades < 3 && gs.run.availableUpgrades().length > 0) {
       this.caseUpgrades++;
       gs.fx.floatText(c.x, c.y - 40, 'ROAD CASE!', '#ffcf3a', 22);
-      gs.openUpgradeChoice('ROAD CASE');
+      gs.queueUpgradeChoice('ROAD CASE');
     } else {
       this.drop('water', c.x - 14, c.y);
       this.drop('amp', c.x + 14, c.y);

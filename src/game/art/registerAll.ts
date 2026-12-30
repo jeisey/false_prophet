@@ -4,6 +4,8 @@ import { registerEnemyArt } from './enemies';
 import { registerEnvironmentArt } from './environment';
 import { registerFxArt } from './fx';
 import { registerPedalArt } from './pedals';
+import { registerVegasEnemyArt } from './vegasEnemies';
+import { registerVegasEnvironmentArt } from './vegasEnvironment';
 
 /** Queue every procedurally painted sprite. Call ART.build() afterwards. */
 export function registerAllArt(atlas: ArtAtlas): void {
@@ -12,4 +14,6 @@ export function registerAllArt(atlas: ArtAtlas): void {
   registerFxArt(atlas);
   registerEnvironmentArt(atlas);
   registerPedalArt(atlas);
+  registerVegasEnemyArt(atlas);
+  registerVegasEnvironmentArt(atlas);
 }

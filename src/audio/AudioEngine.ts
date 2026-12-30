@@ -2,7 +2,7 @@
  * AudioEngine — the master transport + mixer for FALSE PROPHET: BREAKDOWN.
  *
  * Graph:
- *   stem source (x5, all started at the same instant, looping 0..30s)
+ *   stem source (x5, all started at the same instant, looping the whole song)
  *     -> stem GainNode (0 until that member is in the band)
  *     -> music bus  -> surge gain -> pause low-pass -> fade gain
  *   sfx voices -> sfx bus
@@ -20,9 +20,10 @@ import {
   AUDIO_MIX,
   BAR_DURATION,
   BEAT_DURATION,
-  LOOP_DURATION,
-  STEM_FILES,
+  DEFAULT_SONG,
   STEM_IDS,
+  songTiming,
+  type SongDef,
   type StemId,
 } from '../config/audioConfig';
 import { barsSince, beatsSince, nextBarTime, nextBeatTime } from './transportMath';
@@ -99,6 +100,8 @@ export class AudioEngine {
   transportRunning = false;
 
   private musicVolume: number = AUDIO_MIX.defaultMusicVolume;
+  /** Temporary music attenuation (SIGNATURE challenge); 1 = none. */
+  private musicDuck = 1;
   private sfxVolume: number = AUDIO_MIX.defaultSfxVolume;
   private muted = false;
 
@@ -109,6 +112,11 @@ export class AudioEngine {
   private virtualOffset = 0;
   private virtualPausedAt: number | null = null;
   private loadPromise: Promise<void> | null = null;
+  /** Bumped by setSong(): a load of the previous song may not touch state. */
+  private loadToken = 0;
+
+  /** The composition whose stems and grid drive the transport. */
+  song: SongDef = DEFAULT_SONG;
 
   constructor(deps: Partial<EngineDeps> = {}) {
     this.deps = { ...defaultDeps(), ...deps };
@@ -153,24 +161,52 @@ export class AudioEngine {
     }
   }
 
-  /** Fetch + decode all five stems (idempotent). */
+  /** Seconds per beat of the current song. */
+  get beatDur(): number {
+    return songTiming(this.song).beat;
+  }
+
+  /** Seconds per bar of the current song. */
+  get barDur(): number {
+    return songTiming(this.song).bar;
+  }
+
+  /**
+   * Choose the song for the next transport. Decoded stems are ~60 MB a song,
+   * so only one song is kept: switching drops the old buffers and the next
+   * load() fetches the new ones. Any running music fades out first.
+   */
+  setSong(song: SongDef): void {
+    if (song.id === this.song.id) return;
+    this.stopTransport();
+    this.song = song;
+    this.loadToken++;
+    this.loadPromise = null;
+    this.buffers.clear();
+    if (this.status !== 'failed') this.status = 'idle';
+  }
+
+  /** Fetch + decode all five stems of the current song (idempotent). */
   load(): Promise<void> {
     if (this.loadPromise) return this.loadPromise;
     if (!this.ctx) {
       return Promise.reject(new Error('initialize() must be called first'));
     }
     const ctx = this.ctx;
+    const song = this.song;
+    const token = ++this.loadToken;
     this.status = 'loading';
     this.loadPromise = (async () => {
       try {
         const entries = await Promise.all(
           STEM_IDS.map(async (id) => {
-            const url = joinUrl(this.deps.baseUrl, STEM_FILES[id].file);
+            const url = joinUrl(this.deps.baseUrl, song.stems[id].file);
             const data = await this.deps.fetchArrayBuffer(url);
             const buffer = await decode(ctx, data);
             return [id, buffer] as const;
           }),
         );
+        if (token !== this.loadToken) return; // the song changed while loading
         for (const [id, buffer] of entries) this.buffers.set(id, buffer);
         if (this.sfx.size === 0) {
           const bank = buildSfxBank(ctx.sampleRate);
@@ -182,6 +218,7 @@ export class AudioEngine {
         }
         this.status = 'ready';
       } catch (err) {
+        if (token !== this.loadToken) return;
         this.loadPromise = null;
         this.fail(err);
         throw err;
@@ -226,7 +263,7 @@ export class AudioEngine {
     this.pauseFilter.frequency.value = AUDIO_MIX.openLowpassHz;
     this.surgeGain = ctx.createGain();
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = this.musicVolume;
+    this.musicBus.gain.value = this.musicVolume * this.musicDuck;
 
     this.musicBus.connect(this.surgeGain);
     if (this.deps.bypassDynamics) this.surgeGain.connect(this.fadeGain);
@@ -262,6 +299,8 @@ export class AudioEngine {
     this.stopSources();
     this.activeStems.clear();
     this.suppressedStems.clear();
+    // a new run never inherits a duck from an abandoned challenge
+    this.musicDuck = 1;
     for (const s of initialStems) this.activeStems.add(s);
 
     if (!this.ctx || this.status !== 'ready' || this.buffers.size !== STEM_IDS.length) {
@@ -292,17 +331,18 @@ export class AudioEngine {
     this.rampParam(this.surgeGain!.gain, 1, 0.01);
     this.pauseFilter!.frequency.cancelScheduledValues(ctx.currentTime);
     this.pauseFilter!.frequency.setValueAtTime(AUDIO_MIX.openLowpassHz, ctx.currentTime);
+    this.rampParam(this.musicBus!.gain, this.musicVolume, 0.01);
 
     for (const id of STEM_IDS) {
       const src = ctx.createBufferSource();
       src.buffer = this.buffers.get(id)!;
       src.loop = true;
       src.loopStart = 0;
-      src.loopEnd = LOOP_DURATION;
+      src.loopEnd = songTiming(this.song).loop;
       src.connect(this.stemGains.get(id)!);
       const g = this.stemGains.get(id)!.gain;
       g.cancelScheduledValues(ctx.currentTime);
-      g.setValueAtTime(this.activeStems.has(id) ? STEM_FILES[id].gain : 0, ctx.currentTime);
+      g.setValueAtTime(this.activeStems.has(id) ? this.song.stems[id].gain : 0, ctx.currentTime);
       src.start(startAt, 0);
       this.sources.set(id, src);
     }
@@ -350,20 +390,20 @@ export class AudioEngine {
 
   getCurrentBeat(): number {
     if (!this.transportRunning) return -1;
-    return beatsSince(this.origin, this.now());
+    return beatsSince(this.origin, this.now(), this.song);
   }
 
   getCurrentBar(): number {
     if (!this.transportRunning) return -1;
-    return barsSince(this.origin, this.now());
+    return barsSince(this.origin, this.now(), this.song);
   }
 
   getNextBarTime(minLead = 0.03): number {
-    return nextBarTime(this.origin, this.schedulerNow(), minLead);
+    return nextBarTime(this.origin, this.schedulerNow(), minLead, this.song);
   }
 
   getNextBeatTime(minLead = 0.02): number {
-    return nextBeatTime(this.origin, this.schedulerNow(), minLead);
+    return nextBeatTime(this.origin, this.schedulerNow(), minLead, this.song);
   }
 
   /** Seconds (wall/game) until the next bar line, from the listener's POV. */
@@ -380,7 +420,7 @@ export class AudioEngine {
    * on the NEXT BAR LINE of the shared transport and ramps smoothly (one bar
    * by default). Returns the AudioContext time the change begins.
    */
-  setStemActive(stem: StemId, active: boolean, fade: number = AUDIO_MIX.stemFadeIn): number {
+  setStemActive(stem: StemId, active: boolean, fade: number = this.barDur): number {
     if (active) this.activeStems.add(stem);
     else this.activeStems.delete(stem);
     return this.applyStemGain(stem, 'bar', fade);
@@ -389,13 +429,13 @@ export class AudioEngine {
   /** Boss mechanic: silence a stem quickly (on the next beat). */
   suppressStem(stem: StemId): number {
     this.suppressedStems.add(stem);
-    return this.applyStemGain(stem, 'beat', AUDIO_MIX.stemFadeOut);
+    return this.applyStemGain(stem, 'beat', this.beatDur * 2);
   }
 
   /** Restore a suppressed stem on the next bar line. */
   restoreStem(stem: StemId): number {
     this.suppressedStems.delete(stem);
-    return this.applyStemGain(stem, 'bar', AUDIO_MIX.stemFadeIn);
+    return this.applyStemGain(stem, 'bar', this.barDur);
   }
 
   isStemAudible(stem: StemId): boolean {
@@ -406,7 +446,7 @@ export class AudioEngine {
     const at = quantize === 'bar' ? this.getNextBarTime() : this.getNextBeatTime();
     const gainNode = this.stemGains.get(stem);
     if (!this.ctx || !gainNode || this.status !== 'running') return at;
-    const target = this.isStemAudible(stem) ? STEM_FILES[stem].gain : 0;
+    const target = this.isStemAudible(stem) ? this.song.stems[stem].gain : 0;
     const g = gainNode.gain;
     const now = this.ctx.currentTime;
     // Hold whatever value the param has right now (mid-ramp safe), then ramp
@@ -434,8 +474,8 @@ export class AudioEngine {
     g.setValueAtTime(cur, now);
     g.setValueAtTime(cur, at);
     g.linearRampToValueAtTime(AUDIO_MIX.breakdownSurgeGain, at + 0.06);
-    g.setValueAtTime(AUDIO_MIX.breakdownSurgeGain, at + AUDIO_MIX.breakdownSurgeBars * BAR_DURATION);
-    g.linearRampToValueAtTime(1, at + (AUDIO_MIX.breakdownSurgeBars + 1) * BAR_DURATION);
+    g.setValueAtTime(AUDIO_MIX.breakdownSurgeGain, at + AUDIO_MIX.breakdownSurgeBars * this.barDur);
+    g.linearRampToValueAtTime(1, at + (AUDIO_MIX.breakdownSurgeBars + 1) * this.barDur);
     return at;
   }
 
@@ -507,7 +547,21 @@ export class AudioEngine {
 
   setMusicVolume(v: number): void {
     this.musicVolume = clamp01(v);
-    if (this.musicBus) this.rampParam(this.musicBus.gain, this.musicVolume, AUDIO_MIX.volumeRamp);
+    if (this.musicBus) this.rampParam(this.musicBus.gain, this.musicVolume * this.musicDuck, AUDIO_MIX.volumeRamp);
+  }
+
+  /**
+   * Duck the music under a modal mini-game WITHOUT touching the transport:
+   * all five stems keep playing in sync and the AudioContext stays running so
+   * challenge SFX are audible. 1 restores the user's level.
+   */
+  setMusicDuck(level: number, seconds = 0.2): void {
+    this.musicDuck = clamp01(level);
+    if (this.musicBus) this.rampParam(this.musicBus.gain, this.musicVolume * this.musicDuck, seconds);
+  }
+
+  get musicDuckLevel(): number {
+    return this.musicDuck;
   }
 
   setSfxVolume(v: number): void {

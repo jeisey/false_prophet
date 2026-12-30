@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Verify the five soundtrack stems match the FALSE PROPHET audio contract.
+ * Verify both songs' five soundtrack stems match the FALSE PROPHET audio contract.
  * Run after replacing stems:  npm run audio:verify
  */
 import { readFileSync, existsSync } from 'node:fs';
@@ -9,16 +9,15 @@ import { fileURLToPath } from 'node:url';
 import { parseWavHeader } from './wavInfo.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const files = [
-  'fp_lead_guitar_loop.wav',
-  'fp_rhythm_guitar_loop.wav',
-  'fp_bass_loop.wav',
-  'fp_drums_loop.wav',
-  'fp_vocals_loop.wav',
+const PARTS = ['lead_guitar', 'rhythm_guitar', 'bass', 'drums', 'vocals'];
+const SONGS = [
+  { name: 'Level 1 BREAKDOWN', prefix: 'fp', frames: 1_440_000, grid: '128 BPM / 4/4 / 16 bars = 30.000s' },
+  { name: "Level 2 DEAD MAN'S HAND", prefix: 'dmh', frames: 1_920_000, grid: '144 BPM / 4/4 / 24 bars = 40.000s' },
 ];
-const WANT = { format: 1, channels: 2, sampleRate: 48000, bitsPerSample: 16, frames: 1440000 };
+const files = SONGS.flatMap((song) => PARTS.map((part) => ({ f: `${song.prefix}_${part}_loop.wav`, frames: song.frames })));
+const WANT = { format: 1, channels: 2, sampleRate: 48000, bitsPerSample: 16 };
 let ok = true;
-for (const f of files) {
+for (const { f, frames } of files) {
   const p = resolve(root, 'public/audio/music', f);
   if (!existsSync(p)) {
     console.log(`MISSING  ${f}`);
@@ -38,7 +37,7 @@ for (const f of files) {
   if (info.channels !== WANT.channels) problems.push(`${info.channels} channels (want 2)`);
   if (info.sampleRate !== WANT.sampleRate) problems.push(`${info.sampleRate} Hz (want 48000)`);
   if (info.bitsPerSample !== WANT.bitsPerSample) problems.push(`${info.bitsPerSample}-bit (want 16)`);
-  if (info.frames !== WANT.frames) problems.push(`${info.frames} frames = ${info.duration.toFixed(6)}s (want 1440000 = 30.000000s)`);
+  if (info.frames !== frames) problems.push(`${info.frames} frames = ${info.duration.toFixed(6)}s (want ${frames} = ${(frames / WANT.sampleRate).toFixed(6)}s)`);
   console.log(`${problems.length ? 'BAD ' : 'OK  '}     ${f.padEnd(28)} ${info.channels}ch ${info.bitsPerSample}-bit ${info.sampleRate}Hz ${info.frames} frames ${info.duration.toFixed(6)}s`);
   for (const p2 of problems) console.log(`           - ${p2}`);
   if (problems.length) ok = false;
@@ -47,4 +46,5 @@ if (!ok) {
   console.log('\nStems do not match the contract. See AUDIO_REPLACEMENT.md.');
   process.exit(1);
 }
-console.log('\nAll five stems match: 128 BPM / 4/4 / 16 bars = 30.000s, 48 kHz, 16-bit PCM, stereo.');
+console.log('');
+for (const song of SONGS) console.log(`${song.name}: all five stems match ${song.grid}, 48 kHz, 16-bit PCM, stereo.`);

@@ -39,6 +39,39 @@ describe('settings + progress persistence', () => {
     expect(b.progress.lastStarter).toBe('bass');
   });
 
+  it('keeps best time, wins and intro per level, and remembers the last venue', () => {
+    const storage = new MemoryStorage();
+    const a = new Store(storage);
+    a.recordRunStart('lead', 'island');
+    expect(a.recordVictory('lead', 300, 'island')).toBe(true);
+    a.markIntroWatched('island');
+    expect(a.stageProgress('vegas')).toEqual({ best: null, wins: 0, introWatched: false });
+    a.recordRunStart('drums', 'vegas');
+    // slower than the island best, but still a first best for this level
+    expect(a.recordVictory('drums', 60, 'vegas')).toBe(true);
+    a.markIntroWatched('vegas');
+
+    const b = new Store(storage);
+    expect(b.progress.lastStage).toBe('vegas');
+    expect(b.stageProgress('island')).toEqual({ best: 300, wins: 1, introWatched: true });
+    expect(b.stageProgress('vegas')).toEqual({ best: 60, wins: 1, introWatched: true });
+  });
+
+  it('reads a save from before level 2 existed', () => {
+    const storage = new MemoryStorage();
+    const old = new Store(storage);
+    old.recordVictory('bass', 120);
+    const key = [...storage.map.keys()].find((k) => k.includes('progress'))!;
+    const raw = JSON.parse(storage.map.get(key)!);
+    delete raw.stages;
+    delete raw.lastStage;
+    storage.map.set(key, JSON.stringify(raw));
+    const s = new Store(storage);
+    expect(s.progress.lastStage).toBe('island');
+    expect(s.stageProgress('island').best).toBe(120);
+    expect(s.stageProgress('vegas').best).toBeNull();
+  });
+
   it('tolerates corrupt or missing storage', () => {
     const storage = new MemoryStorage();
     storage.setItem('fp-breakdown.settings.v1', '{not json');

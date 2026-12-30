@@ -9,6 +9,10 @@
  * To drop in the real FALSE PROPHET stems, overwrite the WAV files listed in
  * STEM_FILES (see AUDIO_REPLACEMENT.md). If one stem is too hot or too quiet in
  * the full-band mix, tweak its `gain` below.
+ *
+ * Each stage has its own song (SONGS): its own tempo, loop length and five
+ * stems. The constants below describe the first song and double as the
+ * defaults wherever no song is specified.
  */
 
 export type StemId = 'lead' | 'rhythm' | 'bass' | 'drums' | 'vocals';
@@ -49,6 +53,61 @@ export const STEM_FILES: Record<StemId, StemConfig> = {
   drums: { id: 'drums', label: 'Drums', file: 'audio/music/fp_drums_loop.wav', gain: 0.8 },
   vocals: { id: 'vocals', label: 'Vocals', file: 'audio/music/fp_vocals_loop.wav', gain: 0.55 },
 };
+
+export type SongId = 'breakdown' | 'deadMansHand';
+
+/** One composition: a musical grid plus five sample-aligned stems. */
+export interface SongDef {
+  id: SongId;
+  title: string;
+  bpm: number;
+  beatsPerBar: number;
+  barsPerLoop: number;
+  key: string;
+  stems: Record<StemId, StemConfig>;
+}
+
+export const SONGS: Record<SongId, SongDef> = {
+  breakdown: {
+    id: 'breakdown',
+    title: 'BREAKDOWN',
+    bpm: BPM,
+    beatsPerBar: BEATS_PER_BAR,
+    barsPerLoop: BARS_PER_LOOP,
+    key: KEY,
+    stems: STEM_FILES,
+  },
+  // 24 bars at 144 BPM = 40.000 s = 1,920,000 samples at 48 kHz
+  deadMansHand: {
+    id: 'deadMansHand',
+    title: "DEAD MAN'S HAND",
+    bpm: 144,
+    beatsPerBar: 4,
+    barsPerLoop: 24,
+    key: 'E Phrygian dominant',
+    stems: {
+      lead: { id: 'lead', label: 'Lead Guitar', file: 'audio/music/dmh_lead_guitar_loop.wav', gain: 0.55 },
+      rhythm: { id: 'rhythm', label: 'Rhythm Guitar', file: 'audio/music/dmh_rhythm_guitar_loop.wav', gain: 0.6 },
+      bass: { id: 'bass', label: 'Bass', file: 'audio/music/dmh_bass_loop.wav', gain: 0.5 },
+      drums: { id: 'drums', label: 'Drums', file: 'audio/music/dmh_drums_loop.wav', gain: 0.78 },
+      vocals: { id: 'vocals', label: 'Vocals', file: 'audio/music/dmh_vocals_loop.wav', gain: 0.6 },
+    },
+  },
+};
+
+export const DEFAULT_SONG: SongDef = SONGS.breakdown;
+
+/** Seconds per beat / bar / loop of a song. */
+export function songTiming(song: SongDef): { beat: number; bar: number; loop: number } {
+  const beat = 60 / song.bpm;
+  const bar = beat * song.beatsPerBar;
+  return { beat, bar, loop: bar * song.barsPerLoop };
+}
+
+/** Exact number of samples per channel every stem of a song must contain. */
+export function songSamples(song: SongDef): number {
+  return Math.round(songTiming(song).loop * STEM_SAMPLE_RATE);
+}
 
 export const AUDIO_MIX = {
   /** Length of the fade-in when a rescued member's stem enters (seconds). One bar. */

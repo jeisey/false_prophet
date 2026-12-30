@@ -7,7 +7,7 @@ test('title, lineup and how-to render without errors', async ({ page }) => {
   const errors = await boot(page);
   await expect(page.locator('.logo .fp')).toHaveText('FALSE PROPHET');
   await page.locator('[data-act=howto]').click();
-  await expect(page.locator('.howto .step')).toHaveCount(6);
+  await expect(page.locator('.howto .step')).toHaveCount(7);
   await page.locator('[data-act=back]').click();
   await page.locator('.plate.big').click();
   await expect(page.locator('.card')).toHaveCount(5);

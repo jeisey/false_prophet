@@ -19,12 +19,78 @@ export const ART_RES = 2;
 export const PLAYER = {
   baseHp: 150,
   speed: 142,
-  /** Velocity smoothing (higher = snappier). */
-  accel: 16,
+  /**
+   * Velocity response rates (1/s) for frame-rate independent exponential
+   * smoothing: v += (target - v) * (1 - e^(-k·dt)).
+   * accel 23 -> 90% of the requested velocity in ~100 ms at any refresh rate;
+   * brake 34 -> 90% stopped / reversed-through-zero in ~68 ms.
+   */
+  accel: 23,
+  brake: 34,
   invulnAfterHit: 0.65,
   magnetRadius: 120,
   collectRadius: 22,
   radius: 14,
+};
+
+/**
+ * Floating joystick feel. Distances are CSS pixels of real thumb travel (the
+ * HUD converts pointer coordinates through the live layout transform), so the
+ * stick feels the same on every screen density and render scale.
+ */
+export const JOYSTICK = {
+  /** No output inside this radius (absorbs a resting thumb's jitter). */
+  deadZone: 4,
+  /** Thumb travel for full speed at sensitivity 1. */
+  radius: 30,
+  /**
+   * Ease-out exponent: magnitude = 1 - (1 - t)^curve. 1.6 reaches 90% speed
+   * at ~24 px of travel (sensitivity 1) instead of the old linear ~40 px.
+   */
+  curve: 1.6,
+  /** The origin trails the thumb at radius × this, so reversing is short. */
+  followRatio: 1,
+  /** Player-facing sensitivity (settings): divides the travel radius. */
+  sensitivityMin: 0.6,
+  sensitivityMax: 1.6,
+  sensitivityDefault: 1,
+  /** On-screen ring radius never shrinks below this (CSS px) so it stays readable. */
+  minVisualRadius: 44,
+};
+
+/**
+ * SIGNATURE: the once-per-run low-health challenge for the starting member.
+ * Separate from SOLO (cooldown button) and BREAKDOWN (full-band meter).
+ */
+export const SIGNATURE = {
+  /** Triggers on a non-lethal hit that takes HP from >= this fraction to strictly below it. */
+  hpThreshold: 0.5,
+  /** Foreground UI-clock budget (seconds). intro + input + resolve must stay <= 7. */
+  introSeconds: 0.35,
+  maxInputSeconds: 6,
+  resolveSeconds: 0.6,
+  /** Quicker fade when the player skips. */
+  skipResolveSeconds: 0.25,
+  /** Largest UI-clock step accepted in one frame (guards against a missed lifecycle event). */
+  maxClockStep: 0.25,
+  /** Brief invulnerability when control returns, on EVERY outcome (success, fail, timeout, skip). */
+  reentryGrace: 0.9,
+  /** Action buttons ignore input for this long after the overlay closes. */
+  inputLock: 0.2,
+  /** Music level while the challenge is up (music keeps playing in sync, muffled). */
+  musicDuck: 0.45,
+  rewards: {
+    /** VEX — BLACKOUT CADENZA: rapid chain-strike + haste. */
+    lead: { range: 430, maxTargets: 10, damage: 85, hopSeconds: 0.055, bossMul: 0.6, hasteMul: 1.35, hasteSeconds: 4 },
+    /** ASH — RIFFBREAKER: three forward shockwaves. */
+    rhythm: { waves: 3, waveGap: 0.17, range: 250, halfAngle: 0.95, damage: 60, knock: 640, clearRadius: 250, bossMul: 0.6 },
+    /** GRAVE — DEADWEIGHT: one low-end pulse + one capped heal. */
+    bass: { radius: 235, damage: 130, knock: 220, healFrac: 0.18, bossMul: 0.6 },
+    /** RIOT — EIGHT COUNT RIOT: travelling shockwave + stagger. */
+    drums: { startRadius: 40, endRadius: 370, travelSeconds: 0.6, damage: 70, stun: 1.3, knock: 180, bossMul: 0.5 },
+    /** NYX — FINAL CHORUS: heal + brief damage reduction. */
+    vocals: { healFrac: 0.25, damageTakenMul: 0.6, wardSeconds: 5 },
+  },
 };
 
 export const COMPANION = {

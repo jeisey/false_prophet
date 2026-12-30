@@ -7,6 +7,7 @@ import {
   STEM_FILES,
   STEM_IDS,
   STEM_SAMPLES_PER_CHANNEL,
+  SONGS,
 } from '../src/config/audioConfig';
 import {
   barInLoop,
@@ -79,6 +80,40 @@ function makeEngine() {
   });
   return { ctx, engine };
 }
+
+describe('AudioEngine.setSong', () => {
+  it("moves the whole transport onto level 2's grid: 40 s loop, 144 BPM bar lines", async () => {
+    const { ctx, engine } = makeEngine();
+    engine.initialize();
+    engine.setSong(SONGS.deadMansHand);
+    await engine.load();
+    ctx.currentTime = 3;
+    engine.startTransport(['lead']);
+    const loops = ctx.sources.filter((s) => s.loop);
+    expect(loops).toHaveLength(5);
+    for (const s of loops) expect(s.loopEnd).toBeCloseTo(40, 9);
+    const bar = 60 / 144 * 4;
+    ctx.currentTime = engine.origin + bar * 2 + 0.2;
+    expect(engine.setStemActive('drums', true)).toBeCloseTo(engine.origin + bar * 3);
+  });
+
+  it('drops the old song: stops it, forgets its buffers, and must load again', async () => {
+    const { ctx, engine } = makeEngine();
+    engine.initialize();
+    await engine.load();
+    engine.startTransport(['bass']);
+    engine.setSong(SONGS.deadMansHand);
+    expect(engine.transportRunning).toBe(false);
+    expect(engine.status).toBe('idle');
+    await engine.load();
+    engine.startTransport(['bass']);
+    expect(engine.transportRunning).toBe(true);
+    expect(ctx.sources.filter((s) => s.loop)).toHaveLength(10);
+    // choosing the song that is already loaded is free
+    engine.setSong(SONGS.deadMansHand);
+    expect(engine.transportRunning).toBe(true);
+  });
+});
 
 describe('AudioEngine stem transport', () => {
   it('starts all five sources simultaneously with explicit loop points', async () => {

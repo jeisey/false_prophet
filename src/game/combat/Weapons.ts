@@ -11,13 +11,14 @@ import Phaser from 'phaser';
 import { BAND, type MemberId } from '../../data/band';
 import { ATTACKS, COMPANION_SPECIAL_POWER, SOLOS } from '../../data/attacks';
 import { BREAKDOWN, COMPANION } from '../../config/gameConfig';
-import { BAR_DURATION, BEAT_DURATION } from '../../config/audioConfig';
+import { BEAT_DURATION } from '../../config/audioConfig';
 import { T } from '../art/atlas';
 import { INV_RES } from '../sceneUtil';
 import { DEPTH } from '../systems/Fx';
 import type { Enemy } from '../enemies/Enemy';
 import type { Musician } from '../entities/Band';
 import type { GameScene } from '../scenes/GameScene';
+import type { HapticCue } from '../../platform/types';
 
 interface Effect {
   update(dt: number): boolean;
@@ -25,8 +26,6 @@ interface Effect {
   onBeat?(b: number): void;
   end?(): void;
 }
-
-const EIGHTH = BEAT_DURATION / 2;
 
 export class Weapons {
   private effects: Effect[] = [];
@@ -67,13 +66,15 @@ export class Weapons {
   onSixteenth(i: number): void {
     for (const e of this.effects) e.onSixteenth?.(i);
     if (!this.gs.run.isRunning) return;
+    // cooldowns are authored against the 128 BPM grid; a faster song plays (and hits) faster
+    const tempo = this.gs.beat.beatDur / BEAT_DURATION;
     for (const m of this.gs.band.members) {
       if (m.frozen || m.cd > 0 || m.joinT > 0.2) continue;
       // leader on any 16th, companions on 8ths, drums on beats (or 8ths when hot)
       if (!m.isLeader && i % 2 !== 0) continue;
       if (m.id === 'drums' && i % (this.breakdownT > 0 || m.tempo >= 7 ? 2 : 4) !== 0) continue;
       const fired = this.fire(m, 1, false);
-      const base = ATTACKS[m.id].cooldown * (m.isLeader ? 1 : 1.25);
+      const base = ATTACKS[m.id].cooldown * tempo * (m.isLeader ? 1 : 1.25);
       m.cd = fired ? base : 0.05;
     }
   }
@@ -85,7 +86,7 @@ export class Weapons {
     const L = gs.band.leader;
     if (mods.tremolo) {
       const n = gs.combat.areaDamage(L.x, L.y - 10, mods.tremolo.radius, mods.tremolo.damage * mods.damageMul, L.id, { noOctave: true, silent: false, knock: 30 });
-      gs.fx.ring(L.x, L.y - 10, BAND[L.id].color, mods.tremolo.radius * 0.6, mods.tremolo.radius, 0.2, 'fx_ring', n ? 0.7 : 0.3, DEPTH.telegraph + 2);
+      gs.fx.ring(L.x, L.y - 10, L.color, mods.tremolo.radius * 0.6, mods.tremolo.radius, 0.2, 'fx_ring', n ? 0.7 : 0.3, DEPTH.telegraph + 2);
     }
     if (mods.noiseGate && b % mods.noiseGate.everyBeats === 0) {
       const cleared = gs.shots.clearEnemyShots(L.x, L.y, mods.noiseGate.radius);
@@ -173,7 +174,7 @@ export class Weapons {
     if (!dir) return false;
     const half = A.halfAngle * Math.sqrt(mods.areaMul);
     const hits = gs.combat.coneDamage(m.x, m.y - 10, dir.angle, half, range, this.dmg(m, A.damage, power), m.id, { knock: A.knock * power });
-    const col = BAND[m.id].color;
+    const col = m.color;
     for (let k = 1; k <= 3; k++) {
       const d = range * (0.25 + k * 0.2);
       gs.fx.ring(m.x + Math.cos(dir.angle) * d, m.y - 10 + Math.sin(dir.angle) * d, col, 8 + k * 6, 22 + k * 12 * mods.areaMul, 0.18 + k * 0.03, 'fx_square', echo ? 0.4 : 0.85);
@@ -226,7 +227,7 @@ export class Weapons {
     const gs = this.gs;
     const A = ATTACKS.drums;
     const mods = gs.run.mods;
-    const col = BAND[m.id].color;
+    const col = m.color;
     const kickR = A.kickRadius * mods.areaMul;
     const near = gs.enemies.nearest(m.x, m.y, kickR + 10);
     const far = gs.enemies.nearest(m.x, m.y, A.snareRange * mods.rangeMul);
@@ -241,7 +242,7 @@ export class Weapons {
       const r = A.snareRadius * mods.areaMul;
       gs.combat.areaDamage(far.x, far.y, r, this.dmg(m, A.snareDamage, power), m.id, { knock: 90 * power });
       gs.fx.ring(far.x, far.y - 8, col, 6, r, 0.2, 'fx_ring_thick', echo ? 0.4 : 0.9);
-      gs.fx.sparks(far.x, far.y - 8, 0xffffff, 4);
+      gs.fx.sparks(far.x, far.y - 8, m.color2, 4);
       gs.audio('snare', { volume: m.isLeader ? 0.16 : 0.1 });
     }
     m.hitCount++;
@@ -292,9 +293,9 @@ export class Weapons {
     const gs = this.gs;
     const L = gs.band.leader;
     gs.audio('solo', { volume: 0.6 });
-    App_haptic(gs, 30);
-    gs.fx.flash(BAND[L.id].color, 0.18, 150);
-    gs.fx.floatText(L.x, L.y - 70, BAND[L.id].soloName + '!', BAND[L.id].colorCss, 26, 1.0);
+    App_haptic(gs, 'heavy');
+    gs.fx.flash(L.color, 0.18, 150);
+    gs.fx.floatText(L.x, L.y - 70, BAND[L.id].soloName + '!', L.look.fxCss, 26, 1.0);
     this.special(L, 1);
   }
 
@@ -322,7 +323,7 @@ export class Weapons {
         this.deathGrowl(m, power);
         break;
     }
-    if (!full) gs.fx.floatText(m.x, m.y - 64, BAND[m.id].soloName, BAND[m.id].colorCss, 17, 0.8);
+    if (!full) gs.fx.floatText(m.x, m.y - 64, BAND[m.id].soloName, m.look.fxCss, 17, 0.8);
   }
 
   private beam(): Phaser.GameObjects.Image {
@@ -335,9 +336,9 @@ export class Weapons {
     const gs = this.gs;
     const S = SOLOS.lead;
     const mods = gs.run.mods;
-    const col = BAND[m.id].color;
+    const col = m.color;
     const beam = this.beam().setTint(col);
-    const core = this.beam().setTint(0xffffff);
+    const core = this.beam().setTint(m.color2);
     let t = 0;
     let tick = 0;
     let noteT = 0;
@@ -392,7 +393,7 @@ export class Weapons {
     const gs = this.gs;
     const S = SOLOS.rhythm;
     const mods = gs.run.mods;
-    const col = BAND[m.id].color;
+    const col = m.color;
     const R = S.blastRadius * mods.areaMul * (power >= 1 ? 1 : 0.75);
     const hit = new Set<number>();
     let t = 0;
@@ -455,7 +456,7 @@ export class Weapons {
     const gs = this.gs;
     const S = SOLOS.bass;
     const mods = gs.run.mods;
-    const col = BAND[m.id].color;
+    const col = m.color;
     const p = gs.enemies.densestPoint(m.x, m.y, 340) ?? { x: m.x + Math.cos(m.facing) * 120, y: m.y + Math.sin(m.facing) * 120, n: 0 };
     const cx = p.x;
     const cy = p.y;
@@ -471,12 +472,12 @@ export class Weapons {
       done = true;
       gs.combat.areaDamage(cx, cy, blastR, this.dmg(m, S.blastDamage, power), m.id, { knock: 380 * power });
       gs.fx.ring(cx, cy, col, 20, blastR * 1.2, 0.45, 'fx_ring_thick');
-      gs.fx.ring(cx, cy, 0xffffff, 10, blastR * 0.8, 0.3, 'fx_ring');
+      gs.fx.ring(cx, cy, m.color2, 10, blastR * 0.8, 0.3, 'fx_ring');
       gs.fx.burst(gs.fx.shard, cx, cy, col, 24);
       gs.fx.shake(0.012 * power, 260);
       gs.audio('boom', { volume: 0.7 * power });
       gs.audio('bassPulse', { volume: 0.6, rate: 0.5 });
-      if (power >= 1) App_haptic(gs, 40);
+      if (power >= 1) App_haptic(gs, 'heavy');
       gs.combat.reverbField(cx, cy, m.id, S.blastDamage * 0.4);
     };
     this.effects.push({
@@ -512,7 +513,7 @@ export class Weapons {
     const gs = this.gs;
     const S = SOLOS.drums;
     const mods = gs.run.mods;
-    const col = BAND[m.id].color;
+    const col = m.color;
     let left = hits;
     this.effects.push({
       update: () => left > 0,
@@ -536,7 +537,7 @@ export class Weapons {
     const gs = this.gs;
     const S = SOLOS.vocals;
     const mods = gs.run.mods;
-    const col = BAND[m.id].color;
+    const col = m.color;
     const dir = gs.enemies.densestDirection(m.x, m.y, S.range)?.angle ?? m.facing;
     const range = S.range * mods.rangeMul * (power >= 1 ? 1 : 0.7);
     const half = S.halfAngle * Math.sqrt(mods.areaMul);
@@ -545,7 +546,7 @@ export class Weapons {
     const hit = new Set<number>();
     let t = 0;
     const arcs: Phaser.GameObjects.Image[] = [];
-    for (let k = 0; k < 3; k++) arcs.push(gs.add.image(ox, oy, ...T('fx_crescent')).setBlendMode(Phaser.BlendModes.ADD).setTint(k === 1 ? 0xffffff : col).setDepth(DEPTH.fx));
+    for (let k = 0; k < 3; k++) arcs.push(gs.add.image(ox, oy, ...T('fx_crescent')).setBlendMode(Phaser.BlendModes.ADD).setTint(k === 1 ? m.color2 : col).setDepth(DEPTH.fx));
     gs.audio('roar', { volume: 0.55 * power, rate: 1.35 });
     gs.audio('scream', { volume: 0.5, rate: 0.7 });
     gs.fx.shake(0.01 * power, 300);
@@ -599,11 +600,11 @@ export class Weapons {
     band.formUp();
     band.lockT = 0.35;
     gs.slowMo(0.3, 0.45);
-    gs.zoomPulse(0.8, 0.3, BAR_DURATION * 2);
+    gs.zoomPulse(0.8, 0.3, gs.beat.barDur * 2);
     const surgeAt = gs.audioEngine().surge();
     gs.audio('breakdown', { volume: 0.9 });
     gs.audio('crash', { volume: 0.6 });
-    App_haptic(gs, [60, 40, 120]);
+    App_haptic(gs, 'breakdown');
     gs.hud()?.breakdownSlam();
     gs.fx.flash(0xff6a1f, 0.35, 250);
     const wait = Math.max(0, surgeAt - gs.audioEngine().schedulerNow());
@@ -622,17 +623,17 @@ export class Weapons {
           const n = gs.enemies.nearest(cur.x, cur.y, 460, (e) => !hit.has(e.id) && e.targetable);
           if (!n) break;
           hit.add(n.id);
-          gs.fx.lightning(cur.x, cur.y, n.x, n.y - n.radius, BAND.lead.color, 4, 0.3, 18);
+          gs.fx.lightning(cur.x, cur.y, n.x, n.y - n.radius, gs.look('lead').fx, 4, 0.3, 18);
           gs.combat.damageEnemy(n, D * 0.5, 'lead', { bossMul });
           cur = { x: n.x, y: n.y - n.radius };
         }
-        gs.fx.ring(c.x, c.y, BAND.lead.color, 20, 300, 0.4);
+        gs.fx.ring(c.x, c.y, gs.look('lead').fx, 20, 300, 0.4);
       }],
       [1, () => {
         // RHYTHM: giant chord shockwave
         const c = center();
         gs.combat.areaDamage(c.x, c.y, 360, D * 0.55, 'rhythm', { knock: 420, bossMul });
-        gs.fx.ring(c.x, c.y, BAND.rhythm.color, 30, 380, 0.5, 'fx_square');
+        gs.fx.ring(c.x, c.y, gs.look('rhythm').fx, 30, 380, 0.5, 'fx_square');
         gs.fx.ring(c.x, c.y, 0xffffff, 20, 360, 0.4, 'fx_ring_thick');
         gs.fx.shake(0.012, 200);
       }],
@@ -649,7 +650,7 @@ export class Weapons {
           e.ky = (dy / d) * Math.min(600, d * 4) * (1 - e.mass * 0.5);
           gs.combat.damageEnemy(e, D * 0.3, 'bass', { bossMul, noOctave: true });
         }
-        gs.fx.ring(c.x, c.y, BAND.bass.color, 420, 30, 0.45, 'fx_ring_thick');
+        gs.fx.ring(c.x, c.y, gs.look('bass').fx, 420, 30, 0.45, 'fx_ring_thick');
         gs.audio('bassPulse', { volume: 0.7, rate: 0.5 });
       }],
       [3, () => this.breakdownDrums(D * 0.28, bossMul)],
@@ -668,15 +669,15 @@ export class Weapons {
             if (e.kind !== 'boss') e.stunT = Math.max(e.stunT, 1);
           }
         }
-        gs.fx.ring(c.x, c.y, BAND.vocals.color, 30, 470, 0.6, 'fx_ring_thick');
+        gs.fx.ring(c.x, c.y, gs.look('vocals').fx, 30, 470, 0.6, 'fx_ring_thick');
         gs.fx.ring(c.x, c.y, 0xffffff, 20, 440, 0.5, 'fx_ring');
         gs.audio('roar', { volume: 0.6, rate: 1.5 });
         gs.fx.shake(0.016, 350);
-        gs.fx.flash(BAND.vocals.color, 0.25, 200);
-        this.breakdownT = BREAKDOWN.durationBars * BAR_DURATION;
+        gs.fx.flash(gs.look('vocals').fx, 0.25, 200);
+        this.breakdownT = BREAKDOWN.durationBars * gs.beat.barDur;
       }],
     ];
-    for (const [step, fn] of seq) gs.combat.after(wait + step * EIGHTH, fn);
+    for (const [step, fn] of seq) gs.combat.after(wait + step * (gs.beat.beatDur / 2), fn);
     gs.shots.clearAllEnemyShots();
   }
 
@@ -688,7 +689,7 @@ export class Weapons {
       const x = foe ? foe.x : L.x + (Math.random() - 0.5) * 300;
       const y = foe ? foe.y : L.y + (Math.random() - 0.5) * 300;
       gs.combat.areaDamage(x, y, 90, dmg, 'drums', { bossMul, knock: 200 });
-      gs.fx.ring(x, y, BAND.drums.color, 10, 95, 0.25, 'fx_ring_thick');
+      gs.fx.ring(x, y, gs.look('drums').fx, 10, 95, 0.25, 'fx_ring_thick');
     }
     gs.audio('kick', { volume: 0.5 });
     gs.audio('snare', { volume: 0.35 });
@@ -704,6 +705,6 @@ function segDist(px: number, py: number, ax: number, ay: number, bx: number, by:
   return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
 }
 
-function App_haptic(gs: GameScene, p: number | number[]): void {
+function App_haptic(gs: GameScene, p: HapticCue): void {
   gs.haptic(p);
 }

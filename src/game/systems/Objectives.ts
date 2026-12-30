@@ -1,25 +1,30 @@
 /**
- * Island objectives: four siphon sites holding the missing bandmates, the
- * Resonance Spire (sealed until FALSE PROPHET is whole), the final arena and
- * the escape portal.
+ * Stage objectives: four rescue sites holding the missing bandmates, the
+ * finale landmark (sealed until FALSE PROPHET is whole), the final arena and
+ * the escape portal. Shared by every stage; places, art and words come from
+ * the StageDef / StageLook.
  *
- * Signals: Rattlewood + Brassmire are live from the start, Feedback Ridge
- * opens after the first rescue, the crater rim after the second — so rescue
- * order varies run to run and routes converge on the interior.
+ * Signals: a site comes online once `unlockAfter` rescues are done. The island
+ * opens its interior step by step; the desert has all four live at once.
+ *
+ * ("Spire" is level 1's word for the finale landmark and stuck as the name of
+ * the state machine.)
  */
 import Phaser from 'phaser';
 import { App } from '../../app';
 import { BAND, type MemberId } from '../../data/band';
 import { MINIBOSSES } from '../../data/enemies';
-import { SITES, SPIRE, type SiteDef } from '../../data/island';
+import type { FinaleDef, SiteDef } from '../../data/map';
 import { PACING } from '../../config/gameConfig';
+import { MUSICIAN_FRAME } from '../art/characters';
 import { T } from '../art/atlas';
 import { INV_RES } from '../sceneUtil';
-import { MinibossBrain, SiphonCoreBrain } from '../bosses/Minibosses';
-import { NullMaestroBrain } from '../bosses/NullMaestro';
+import { SiphonCoreBrain } from '../bosses/Minibosses';
+import { createFinalBoss, spawnMiniboss, type FinalBoss } from '../bosses/registry';
 import type { Enemy } from '../enemies/Enemy';
 import { DEPTH } from './Fx';
 import type { GameScene } from '../scenes/GameScene';
+import { stageLook } from '../world/stageLook';
 
 export type SiteState = 'locked' | 'signal' | 'guarded' | 'core' | 'release' | 'rescued';
 
@@ -51,27 +56,34 @@ export interface ObjectiveTarget {
 export class Objectives {
   sites: SiteRt[] = [];
   spire: SpireState = 'sealed';
-  boss: NullMaestroBrain | null = null;
+  boss: FinalBoss | null = null;
   portal: Phaser.GameObjects.Image | null = null;
   private portalGlow: Phaser.GameObjects.Image | null = null;
   text = '';
   target: ObjectiveTarget | null = null;
-  bossHint = 'DESTROY THE NULL MAESTRO';
+  bossHint = '';
   private t = 0;
   private releaseG: Phaser.GameObjects.Graphics | null = null;
   private releaseLabel: Phaser.GameObjects.Text | null = null;
 
-  constructor(private gs: GameScene) {}
+  constructor(private gs: GameScene) {
+    this.bossHint = gs.stage.text.destroyBoss;
+  }
+
+  private get finale(): FinaleDef {
+    return this.gs.stage.map.finale;
+  }
 
   create(missing: MemberId[]): void {
     const gs = this.gs;
     const order = Phaser.Utils.Array.Shuffle([...missing]);
-    SITES.forEach((def, i) => {
+    const look = stageLook(gs.stage.id);
+    gs.stage.map.sites.forEach((def, i) => {
       const member = order[i];
       const color = BAND[member].color;
-      const base = gs.add.image(def.x, def.y + 8, ...T('lm_capsule_base')).setScale(INV_RES).setDepth(DEPTH.pad);
-      const captive = gs.add.image(def.x, def.y - 30, ...T(`m_${member}_captive`)).setOrigin(0.5, 0.95).setScale(INV_RES).setDepth(def.y - 1);
-      const capsule = gs.add.image(def.x, def.y + 6, ...T('lm_capsule')).setOrigin(0.5, 0.97).setScale(INV_RES).setDepth(def.y);
+      const base = gs.add.image(def.x, def.y + 8, ...T(look.capsuleBase)).setScale(INV_RES).setDepth(DEPTH.pad);
+      const captive = gs.add.image(def.x, def.y - 30, ...T(gs.look(member).captive)).setOrigin(MUSICIAN_FRAME.originX, MUSICIAN_FRAME.originY - 0.005).setScale(INV_RES).setDepth(def.y - 1);
+      const capsule = gs.add.image(def.x, def.y + 6, ...T(look.capsule)).setOrigin(0.5, 0.97).setScale(INV_RES).setDepth(def.y);
       const pillar = gs.add
         .image(def.x, def.y - 60, ...T('fx_beam'))
         .setOrigin(0, 0.5)
@@ -103,6 +115,7 @@ export class Objectives {
   inSealedArena(x: number, y: number): boolean {
     if (this.spire === 'escape' || this.spire === 'done') return false;
     const L = this.gs.band.leader;
+    const SPIRE = this.finale;
     const inside = (px: number, py: number) => Math.hypot(px - SPIRE.x, py - SPIRE.y) < SPIRE.barrierRadius + 40;
     return inside(x, y) !== inside(L.x, L.y);
   }
@@ -110,6 +123,8 @@ export class Objectives {
   update(dt: number): void {
     const gs = this.gs;
     const L = gs.band.leader;
+    const SPIRE = this.finale;
+    const look = stageLook(gs.stage.id);
     this.t += dt;
     const beat = gs.beat.beat;
     const pulse = gs.beat.pulse(4);
@@ -132,10 +147,10 @@ export class Objectives {
     const glow = gs.world.barrierGlow;
     glow.clear();
     if (gs.terrain.barrierClosed) {
-      glow.lineStyle(10, 0xff2a2a, 0.12 + 0.18 * gs.beat.barPulse());
+      glow.lineStyle(10, look.barrier[0], 0.12 + 0.18 * gs.beat.barPulse());
       glow.strokeCircle(SPIRE.x, SPIRE.y, SPIRE.barrierRadius);
       if (gs.terrain.gateLocked) {
-        glow.lineStyle(4, 0xff5a5a, 0.5 + 0.4 * pulse);
+        glow.lineStyle(4, look.barrier[1], 0.5 + 0.4 * pulse);
         glow.beginPath();
         glow.arc(SPIRE.x, SPIRE.y, SPIRE.barrierRadius, SPIRE.gateAngle - SPIRE.gateHalfWidth, SPIRE.gateAngle + SPIRE.gateHalfWidth);
         glow.strokePath();
@@ -164,15 +179,16 @@ export class Objectives {
   private engage(s: SiteRt): void {
     const gs = this.gs;
     s.state = 'guarded';
+    const { fodder, grunt, bruiser } = gs.stage;
     const rescued = this.rescuedCount;
-    const core = gs.enemies.spawnCustom('anchor', s.def.x, s.def.y + 60, Math.round(280 + 90 * rescued), 22, new SiphonCoreBrain(gs, () => this.coreBroken(s)), {
+    const core = gs.enemies.spawnCustom(stageLook(gs.stage.id).core, s.def.x, s.def.y + 60, Math.round(280 + 90 * rescued), 22, new SiphonCoreBrain(gs, () => this.coreBroken(s)), {
       kind: 'structure',
       originY: 0.95,
       scale: 1,
     });
     if (core) {
       core.invulnerable = true;
-      core.label = 'SIPHON CORE';
+      core.label = gs.stage.text.coreLabel;
       if (!core.aura) core.aura = gs.add.image(0, 0, ...T('fx_hex')).setBlendMode(Phaser.BlendModes.ADD);
       core.aura.setTint(0xff3a3a).setScale(0.8 * INV_RES).setVisible(true).setAlpha(0.8);
       s.core = core;
@@ -180,10 +196,10 @@ export class Objectives {
     // the guardian erupts from behind the capsule
     const bx = s.def.x + (gs.band.leader.x < s.def.x ? 90 : -90);
     const by = s.def.y - 60;
-    s.boss = MinibossBrain.spawn(gs, s.def.miniboss, bx, by, rescued, () => this.guardianDown(s));
-    gs.director.waveAround(s.def.x, s.def.y, rescued === 0 ? ['tick', 'tick', 'maraca'] : ['tick', 'maraca', 'tick', 'castanet'], 4 + rescued * 2, 300);
+    s.boss = spawnMiniboss(gs, s.def.miniboss, bx, by, rescued, () => this.guardianDown(s));
+    gs.director.waveAround(s.def.x, s.def.y, rescued === 0 ? [fodder, fodder, grunt] : [fodder, grunt, fodder, bruiser], 4 + rescued * 2, 300);
     gs.hud()?.say(BAND[gs.band.leader.id].name, `${BAND[s.member].name}! Hang on!`, BAND[gs.band.leader.id].colorCss);
-    App.haptic(30);
+    App.haptic('tap');
   }
 
   private guardianDown(s: SiteRt): void {
@@ -208,10 +224,10 @@ export class Objectives {
     s.releaseMax = PACING.releaseSeconds[Math.min(PACING.releaseSeconds.length - 1, this.rescuedCount)];
     s.waveT = 1.5;
     gs.fx.ring(s.def.x, s.def.y - 60, BAND[s.member].color, 10, 160, 0.6, 'fx_ring_thick');
-    gs.fx.burst(gs.fx.shard, s.def.x, s.def.y - 40, 0xff3a3a, 14);
+    gs.fx.burst(gs.fx.shard, s.def.x, s.def.y - 40, stageLook(gs.stage.id).barrier[0], 14);
     gs.audio('siphonBreak', { volume: 0.8 });
     gs.hud()?.toast('DEFEND THE RELEASE', BAND[s.member].colorCss, 2.4);
-    gs.hud()?.say(BAND[s.member].name, 'Keep them off me — this glass is thick!', BAND[s.member].colorCss);
+    gs.hud()?.say(BAND[s.member].name, gs.stage.text.releaseLine, BAND[s.member].colorCss);
     s.capsule.setTint(0xffb0b0);
     if (!this.releaseG) {
       this.releaseG = gs.add.graphics().setDepth(DEPTH.telegraph + 20);
@@ -248,7 +264,7 @@ export class Objectives {
     if (s.waveT <= 0) {
       s.waveT = 3.2;
       const kinds = gs.director.pickKind();
-      gs.director.waveAround(s.def.x, s.def.y, [kinds, 'tick', 'maraca'], 3 + this.rescuedCount, 340);
+      gs.director.waveAround(s.def.x, s.def.y, [kinds, gs.stage.fodder, gs.stage.grunt], 3 + this.rescuedCount, 340);
     }
     if (k >= 1) this.release(s);
   }
@@ -290,7 +306,7 @@ export class Objectives {
       if (o.state === 'locked' && n >= o.def.unlockAfter) {
         o.state = 'signal';
         o.pillar.setVisible(true);
-        gs.hud()?.toast(`NEW SIGNAL: ${BAND[o.member].roleShort}`, BAND[o.member].colorCss);
+        gs.hud()?.toast(`${gs.stage.text.signalToast}: ${BAND[o.member].roleShort}`, BAND[o.member].colorCss);
       }
     }
   }
@@ -302,7 +318,7 @@ export class Objectives {
     this.spire = 'open';
     gs.terrain.gateLocked = false;
     for (const p of gs.world.gatePillars) {
-      gs.fx.burst(gs.fx.shard, p.x, p.y - 30, 0xff3a3a, 8);
+      gs.fx.burst(gs.fx.shard, p.x, p.y - 30, stageLook(gs.stage.id).barrier[0], 8);
       gs.tweens.add({ targets: p, alpha: 0, scaleY: 0, duration: 600, ease: 'Quad.easeIn' });
     }
     gs.audio('siphonBreak', { volume: 0.7, rate: 0.7 });
@@ -319,12 +335,13 @@ export class Objectives {
     // clear stragglers inside the arena for a clean entrance
     for (const e of gs.enemies.list) if (e.active && e.def) gs.combat.kill(e, null);
     gs.shots.clearAllEnemyShots();
-    this.boss = new NullMaestroBrain(gs, () => this.bossDefeated());
+    this.boss = createFinalBoss(gs, () => this.bossDefeated());
     this.boss.spawn();
   }
 
   private bossDefeated(): void {
     const gs = this.gs;
+    const SPIRE = this.finale;
     gs.run.defeatBoss();
     this.spire = 'escape';
     gs.terrain.barrierClosed = false;
@@ -347,8 +364,10 @@ export class Objectives {
   private computeObjective(): void {
     const gs = this.gs;
     const L = gs.band.leader;
+    const SPIRE = this.finale;
+    const text = gs.stage.text;
     if (this.spire === 'escape' || this.spire === 'done') {
-      this.text = 'REACH THE PORTAL';
+      this.text = text.reachPortal;
       this.target = { x: SPIRE.portal.x, y: SPIRE.portal.y, color: 0x2fe6ff, kind: 'portal' };
       return;
     }
@@ -361,7 +380,7 @@ export class Objectives {
       return;
     }
     if (this.spire === 'open') {
-      this.text = 'REACH THE SPIRE';
+      this.text = text.reachFinale;
       this.target = { x: SPIRE.x, y: SPIRE.y + 200, color: 0xff2a2a, kind: 'spire' };
       return;
     }
@@ -375,7 +394,7 @@ export class Objectives {
         this.text = `DEFEND THE RELEASE — ${pct}%`;
         this.target = { x: act.def.x, y: act.def.y + 40, color: BAND[act.member].color, kind: 'site', member: act.member };
       } else {
-        this.text = 'BREAK THE SIPHON';
+        this.text = text.breakCore;
         this.target = { x: act.def.x, y: act.def.y + 40, color: BAND[act.member].color, kind: 'site', member: act.member };
       }
       return;
@@ -402,6 +421,7 @@ export class Objectives {
   /** All visible signals (for the compass). */
   signals(): ObjectiveTarget[] {
     const out: ObjectiveTarget[] = [];
+    const SPIRE = this.finale;
     for (const s of this.sites) {
       if (s.state === 'signal' || s.state === 'guarded' || s.state === 'core' || s.state === 'release') out.push({ x: s.def.x, y: s.def.y, color: BAND[s.member].color, kind: 'signal', member: s.member });
     }

@@ -3,7 +3,10 @@
  * Interrupted runs are intentionally NOT saved — a run is one focused session.
  */
 import { AUDIO_MIX } from '../config/audioConfig';
+import { JOYSTICK } from '../config/gameConfig';
 import type { MemberId } from '../data/band';
+import { DEFAULT_LOADOUT, isValidSkin, sanitizeLoadout, type Loadout, type SkinId } from '../data/skins';
+import { DEFAULT_STAGE, isStageId, type StageId } from '../data/stages';
 
 export interface Settings {
   musicVolume: number;
@@ -15,8 +18,25 @@ export interface Settings {
   damageNumbers: boolean;
   /** Play the crash intro before every run (otherwise only until it has been seen). */
   introAlways: boolean;
+  /** Joystick sensitivity: higher = less thumb travel for full speed. */
+  stickSensitivity: number;
+  /** Selected cosmetic skin per band member (validated against the skin registry). */
+  skins: Loadout;
 }
 
+/** Records of one stage after the first. */
+export interface StageProgress {
+  /** Most time remaining on a victorious run (seconds), or null. */
+  best: number | null;
+  wins: number;
+  introWatched: boolean;
+}
+
+/**
+ * The top-level fields predate level 2 and keep meaning "level 1" (or the
+ * whole game, for run counts), so saves from older versions stay valid in both
+ * directions. Later stages live under `stages`.
+ */
 export interface Progress {
   /** Most time remaining on a victorious run (seconds), or null. */
   bestTimeRemaining: number | null;
@@ -24,6 +44,8 @@ export interface Progress {
   runsStarted: number;
   introWatched: boolean;
   lastStarter: MemberId | null;
+  lastStage: StageId;
+  stages: Partial<Record<StageId, StageProgress>>;
 }
 
 export interface StorageLike {
@@ -32,8 +54,10 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-const SETTINGS_KEY = 'fp-breakdown.settings.v1';
-const PROGRESS_KEY = 'fp-breakdown.progress.v1';
+export const SETTINGS_KEY = 'fp-breakdown.settings.v1';
+export const PROGRESS_KEY = 'fp-breakdown.progress.v1';
+/** Every localStorage key this game owns (mirrored to native storage in the app). */
+export const STORAGE_KEYS: readonly string[] = [SETTINGS_KEY, PROGRESS_KEY];
 
 export const DEFAULT_SETTINGS: Settings = {
   musicVolume: AUDIO_MIX.defaultMusicVolume,
@@ -44,6 +68,8 @@ export const DEFAULT_SETTINGS: Settings = {
   haptics: true,
   damageNumbers: true,
   introAlways: false,
+  stickSensitivity: JOYSTICK.sensitivityDefault,
+  skins: { ...DEFAULT_LOADOUT },
 };
 
 export const DEFAULT_PROGRESS: Progress = {
@@ -52,6 +78,8 @@ export const DEFAULT_PROGRESS: Progress = {
   runsStarted: 0,
   introWatched: false,
   lastStarter: null,
+  lastStage: DEFAULT_STAGE,
+  stages: {},
 };
 
 function safeStorage(): StorageLike | null {
@@ -71,14 +99,20 @@ export class Store {
   settings: Settings;
   progress: Progress;
   private listeners = new Set<(s: Settings) => void>();
+  /** Optional write-through hook (the native shell mirrors saves to durable storage). */
+  onWrite: ((key: string, json: string) => void) | null = null;
 
   constructor(private storage: StorageLike | null = safeStorage()) {
+    // Old saves simply lack the newer fields and pick up the defaults; saved
+    // values are validated in sanitize() (unknown skin ids fall back to Original).
     this.settings = { ...DEFAULT_SETTINGS, ...this.read<Partial<Settings>>(SETTINGS_KEY) };
     const p = this.read<Partial<Progress>>(PROGRESS_KEY);
     this.progress = {
       ...DEFAULT_PROGRESS,
       ...p,
       victoriesByMember: { ...DEFAULT_PROGRESS.victoriesByMember, ...(p?.victoriesByMember ?? {}) },
+      lastStage: isStageId(p?.lastStage) ? p.lastStage : DEFAULT_STAGE,
+      stages: sanitizeStages(p?.stages),
     };
     this.sanitize();
   }
@@ -95,10 +129,18 @@ export class Store {
 
   private write(key: string, value: unknown): void {
     if (!this.storage) return;
+    let json: string;
     try {
-      this.storage.setItem(key, JSON.stringify(value));
+      json = JSON.stringify(value);
+      this.storage.setItem(key, json);
     } catch {
       /* quota / private mode: ignore */
+      return;
+    }
+    try {
+      this.onWrite?.(key, json);
+    } catch {
+      /* mirror is best-effort */
     }
   }
 
@@ -112,6 +154,18 @@ export class Store {
     s.haptics = s.haptics !== false;
     s.damageNumbers = s.damageNumbers !== false;
     s.introAlways = !!s.introAlways;
+    const sens = Number(s.stickSensitivity);
+    s.stickSensitivity = Number.isFinite(sens)
+      ? Math.max(JOYSTICK.sensitivityMin, Math.min(JOYSTICK.sensitivityMax, sens))
+      : JOYSTICK.sensitivityDefault;
+    s.skins = sanitizeLoadout(s.skins);
+  }
+
+  /** Choose a member's cosmetic skin (ignored if the id is not one of that member's skins). */
+  setSkin(member: MemberId, skin: SkinId): boolean {
+    if (!isValidSkin(member, skin)) return false;
+    this.updateSettings({ skins: { ...this.settings.skins, [member]: skin } });
+    return true;
   }
 
   updateSettings(patch: Partial<Settings>): void {
@@ -130,26 +184,66 @@ export class Store {
     this.write(PROGRESS_KEY, this.progress);
   }
 
-  markIntroWatched(): void {
-    this.progress.introWatched = true;
+  /** Best time, wins and intro flag of a stage. */
+  stageProgress(stage: StageId): StageProgress {
+    const p = this.progress;
+    if (stage === DEFAULT_STAGE) {
+      const later = Object.values(p.stages).reduce((a, s) => a + (s?.wins ?? 0), 0);
+      const all = Object.values(p.victoriesByMember).reduce((a, b) => a + b, 0);
+      return { best: p.bestTimeRemaining, wins: Math.max(0, all - later), introWatched: p.introWatched };
+    }
+    return p.stages[stage] ?? { best: null, wins: 0, introWatched: false };
+  }
+
+  setLastStage(stage: StageId): void {
+    if (this.progress.lastStage === stage) return;
+    this.progress.lastStage = stage;
     this.saveProgress();
   }
 
-  recordRunStart(starter: MemberId): void {
+  markIntroWatched(stage: StageId = DEFAULT_STAGE): void {
+    if (stage === DEFAULT_STAGE) this.progress.introWatched = true;
+    else this.progress.stages[stage] = { ...this.stageProgress(stage), introWatched: true };
+    this.saveProgress();
+  }
+
+  recordRunStart(starter: MemberId, stage: StageId = DEFAULT_STAGE): void {
     this.progress.runsStarted++;
     this.progress.lastStarter = starter;
+    this.progress.lastStage = stage;
     this.saveProgress();
   }
 
-  /** Returns true if this is a new best. */
-  recordVictory(starter: MemberId, timeRemaining: number): boolean {
+  /** Returns true if this is a new best for the stage. */
+  recordVictory(starter: MemberId, timeRemaining: number, stage: StageId = DEFAULT_STAGE): boolean {
     this.progress.victoriesByMember[starter] = (this.progress.victoriesByMember[starter] ?? 0) + 1;
+    if (stage !== DEFAULT_STAGE) {
+      const s = this.stageProgress(stage);
+      const best = s.best === null || timeRemaining > s.best;
+      this.progress.stages[stage] = { ...s, wins: s.wins + 1, best: best ? timeRemaining : s.best };
+      this.saveProgress();
+      return best;
+    }
     const best = this.progress.bestTimeRemaining;
     const isBest = best === null || timeRemaining > best;
     if (isBest) this.progress.bestTimeRemaining = timeRemaining;
     this.saveProgress();
     return isBest;
   }
+}
+
+function sanitizeStages(raw: unknown): Partial<Record<StageId, StageProgress>> {
+  const out: Partial<Record<StageId, StageProgress>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, v] of Object.entries(raw as Record<string, Partial<StageProgress> | null>)) {
+    if (!isStageId(id) || id === DEFAULT_STAGE || !v) continue;
+    out[id] = {
+      best: typeof v.best === 'number' && Number.isFinite(v.best) ? v.best : null,
+      wins: Math.max(0, Math.floor(Number(v.wins)) || 0),
+      introWatched: !!v.introWatched,
+    };
+  }
+  return out;
 }
 
 function clamp01(v: number): number {

@@ -4,7 +4,8 @@
  * silhouette, palette, hair, outfit and instrument.
  */
 import type { MemberId } from '../../data/band';
-import { BAND } from '../../data/band';
+import { BAND, MEMBER_ORDER } from '../../data/band';
+import { SKINS, artStem, type SkinId } from '../../data/skins';
 import type { ArtAtlas } from './atlas';
 import {
   PAL,
@@ -25,19 +26,38 @@ import {
   withGlow,
   type Ctx,
 } from './paint';
+// NOTE: circular import (the themed painters reuse the rig helpers exported
+// below). It is safe because neither side touches the other at module
+// evaluation time, only inside paint callbacks.
+import { THEMED, paintThemedPortrait } from './skins';
 
-export const MUSICIAN_FRAME = { w: 72, h: 88, originY: 84 / 88 };
+/**
+ * One frame cell shared by EVERY appearance (all members, all skins, all
+ * animation frames and the captive pose). (originX, originY) is the normalised
+ * ground-contact point between the feet: sprites must use it as their origin.
+ */
+export const MUSICIAN_FRAME = { w: 96, h: 104, originX: 0.5, originY: 100 / 104 };
 export const MUSICIAN_FRAMES = ['idle0', 'idle1', 'run0', 'run1', 'run2', 'run3', 'atk'] as const;
 export type MusicianFrame = (typeof MUSICIAN_FRAMES)[number];
 
-interface Pose {
+/**
+ * The painters below work in the historic 72x88 "rig" space: body centre at
+ * x=34, sprite origin at x=36, ground line at y=84. The frame cell has since
+ * grown (headroom for hats / halos / big hair, side room for instruments), so
+ * `paintMusician` translates rig space into the cell by this offset. 1 rig
+ * unit is still 1 logical unit: the characters did not change size.
+ */
+const RIG_DX = MUSICIAN_FRAME.w * MUSICIAN_FRAME.originX - 36;
+const RIG_DY = MUSICIAN_FRAME.h * MUSICIAN_FRAME.originY - 84;
+
+export interface Pose {
   phase: number;
   run: boolean;
   bob: number;
   strum: number;
 }
 
-const POSES: Record<MusicianFrame, Pose> = {
+export const POSES: Record<MusicianFrame, Pose> = {
   idle0: { phase: 0, run: false, bob: 0, strum: 0 },
   idle1: { phase: 0, run: false, bob: 1, strum: 0.15 },
   run0: { phase: 0, run: true, bob: -1.5, strum: 0 },
@@ -47,13 +67,14 @@ const POSES: Record<MusicianFrame, Pose> = {
   atk: { phase: 0, run: false, bob: -1, strum: 1 },
 };
 
-interface Build {
+export interface Build {
   sw: number;
   hw: number;
   shoulderY: number;
   hipY: number;
   headY: number;
   legW: number;
+  /** Complexion (NOT the cosmetic skin: that is a `SkinId`, called `look`). */
   skin: string;
   skinShade: string;
   jacket: string;
@@ -62,7 +83,7 @@ interface Build {
   sleeve: 'full' | 'bare' | 'mesh';
 }
 
-const BUILDS: Record<MemberId, Build> = {
+export const BUILDS: Record<MemberId, Build> = {
   lead: { sw: 18, hw: 13, shoulderY: 34, hipY: 55, headY: 21, legW: 5, skin: PAL.skinPale, skinShade: PAL.skinPaleShade, jacket: '#1b1624', pants: '#2b2833', boots: '#0f0d12', sleeve: 'full' },
   rhythm: { sw: 25, hw: 16, shoulderY: 34, hipY: 55, headY: 21, legW: 6, skin: PAL.skinTan, skinShade: PAL.skinTanShade, jacket: '#1a1411', pants: '#27303f', boots: '#2a1a12', sleeve: 'bare' },
   bass: { sw: 27, hw: 19, shoulderY: 32, hipY: 55, headY: 19, legW: 7, skin: PAL.skinDeep, skinShade: PAL.skinDeepShade, jacket: '#161a12', pants: '#121212', boots: '#0c0c0c', sleeve: 'full' },
@@ -145,7 +166,7 @@ function drawGuitar(
 
 // ---------------------------------------------------------------- body parts
 
-function drawLeg(ctx: Ctx, hx: number, hy: number, fx: number, fy: number, w: number, pants: string, boots: string, glowCol: string): void {
+export function drawLeg(ctx: Ctx, hx: number, hy: number, fx: number, fy: number, w: number, pants: string, boots: string, glowCol: string): void {
   const kx = (hx + fx) / 2 + 3;
   const ky = (hy + fy) / 2;
   ctx.beginPath();
@@ -162,7 +183,7 @@ function drawLeg(ctx: Ctx, hx: number, hy: number, fx: number, fy: number, w: nu
   line(ctx, fx - 2, fy - 0.5, fx + 5, fy - 0.5, withAlpha(glowCol, 0.55), 0.8);
 }
 
-function drawArm(ctx: Ctx, sx: number, sy: number, hx: number, hy: number, w: number, upper: string, lower: string, skin: string, bendOut = 1): void {
+export function drawArm(ctx: Ctx, sx: number, sy: number, hx: number, hy: number, w: number, upper: string, lower: string, skin: string, bendOut = 1): void {
   const ex = (sx + hx) / 2 + 3 * bendOut;
   const ey = (sy + hy) / 2 + 2;
   ctx.beginPath();
@@ -196,8 +217,16 @@ function faceShape(ctx: Ctx, id: MemberId): void {
   }
 }
 
-function drawFace(ctx: Ctx, id: MemberId, b: Build, k: number, detail: boolean, strum: number): void {
-  const g = col(id);
+/** Optional overrides used by themed skins (the Original passes none). */
+export interface FaceOpts {
+  /** Eye / rim-light accent instead of the member color. */
+  glow?: string;
+  /** Painted over the skin but under the eyes and brows (stage makeup). */
+  makeup?: () => void;
+}
+
+export function drawFace(ctx: Ctx, id: MemberId, b: Build, k: number, detail: boolean, strum: number, opts?: FaceOpts): void {
+  const g = opts?.glow ?? col(id);
   faceShape(ctx, id);
   fillStroke(ctx, b.skin, 1.6 * k);
   // shadow side (left) + under-jaw
@@ -234,6 +263,7 @@ function drawFace(ctx: Ctx, id: MemberId, b: Build, k: number, detail: boolean, 
     ctx.fillRect(-0.5, 4, 1, 4.5);
     ctx.fillRect(2.5, 4, 1, 4.5);
   }
+  opts?.makeup?.();
 
   // eyes: glowing slits
   const eyeY = id === 'drums' ? 0.5 : -0.5;
@@ -273,7 +303,7 @@ function drawFace(ctx: Ctx, id: MemberId, b: Build, k: number, detail: boolean, 
   }
 }
 
-function drawHairBack(ctx: Ctx, id: MemberId, k: number): void {
+export function drawHairBack(ctx: Ctx, id: MemberId, k: number): void {
   switch (id) {
     case 'lead': {
       // swept-back spikes
@@ -325,7 +355,7 @@ function drawHairBack(ctx: Ctx, id: MemberId, k: number): void {
   }
 }
 
-function drawHairFront(ctx: Ctx, id: MemberId, k: number, detail: boolean): void {
+export function drawHairFront(ctx: Ctx, id: MemberId, k: number, detail: boolean): void {
   const g = col(id);
   switch (id) {
     case 'lead': {
@@ -502,7 +532,28 @@ function drawTorso(ctx: Ctx, id: MemberId, cx: number, b: Build, sy: number, hy:
 
 // ---------------------------------------------------------------- full sprite
 
-export function paintMusician(ctx: Ctx, id: MemberId, pose: Pose): void {
+/**
+ * Paint one sprite frame into a MUSICIAN_FRAME cell. `look` is the cosmetic
+ * skin; anything that is not this member's themed skin paints the Original.
+ */
+export function paintMusician(ctx: Ctx, id: MemberId, pose: Pose, look: SkinId = 'original'): void {
+  ctx.save();
+  ctx.translate(RIG_DX, RIG_DY);
+  if (look !== 'original' && THEMED[id].skin === look) THEMED[id].sprite(ctx, pose);
+  else paintOriginalMusician(ctx, id, pose);
+  ctx.restore();
+}
+
+/** The idle pose with the purple "drained" wash (siphon capsules). */
+export function paintCaptive(ctx: Ctx, id: MemberId, look: SkinId = 'original'): void {
+  paintMusician(ctx, id, POSES.idle0, look);
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = 'rgba(40,10,60,0.55)';
+  ctx.fillRect(0, 0, MUSICIAN_FRAME.w, MUSICIAN_FRAME.h);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function paintOriginalMusician(ctx: Ctx, id: MemberId, pose: Pose): void {
   const b = BUILDS[id];
   const g = col(id);
   const cx = 34;
@@ -647,7 +698,11 @@ export function paintMusician(ctx: Ctx, id: MemberId, pose: Pose): void {
 
 // ---------------------------------------------------------------- portrait
 
-export function paintPortrait(ctx: Ctx, id: MemberId, w: number, h: number, withBg = true): void {
+export function paintPortrait(ctx: Ctx, id: MemberId, w: number, h: number, withBg = true, look: SkinId = 'original'): void {
+  if (look !== 'original' && THEMED[id].skin === look) {
+    paintThemedPortrait(ctx, THEMED[id], w, h, withBg);
+    return;
+  }
   const b = BUILDS[id];
   const g = col(id);
   if (withBg) {
@@ -744,14 +799,15 @@ export function paintPortrait(ctx: Ctx, id: MemberId, w: number, h: number, with
 }
 
 /** Circular emblem for the SOLO button: portrait in a ring. */
-export function paintSoloEmblem(ctx: Ctx, id: MemberId, size: number): void {
-  const g = col(id);
+export function paintSoloEmblem(ctx: Ctx, id: MemberId, size: number, look: SkinId = 'original'): void {
+  const themed = look !== 'original' && THEMED[id].skin === look;
+  const g = themed ? numToHex(SKINS[id][1].fx.primary) : col(id);
   const r = size / 2;
   ctx.save();
   circle(ctx, r, r, r - 6);
   ctx.clip();
   ctx.translate(r - r * 0.9, r * 0.05);
-  paintPortrait(ctx, id, r * 1.8, r * 2.1, true);
+  paintPortrait(ctx, id, r * 1.8, r * 2.1, true, look);
   ctx.restore();
   withGlow(ctx, g, 14, () => {
     circle(ctx, r, r, r - 5);
@@ -762,21 +818,19 @@ export function paintSoloEmblem(ctx: Ctx, id: MemberId, size: number): void {
 }
 
 export function registerCharacterArt(atlas: ArtAtlas): void {
-  const ids: MemberId[] = ['lead', 'rhythm', 'bass', 'drums', 'vocals'];
-  for (const id of ids) {
-    for (const f of MUSICIAN_FRAMES) {
-      atlas.add(`m_${id}_${f}`, MUSICIAN_FRAME.w, MUSICIAN_FRAME.h, (ctx) => paintMusician(ctx, id, POSES[f]));
+  for (const id of MEMBER_ORDER) {
+    for (const def of SKINS[id]) {
+      const look = def.id;
+      // `lead` for the Original (historic keys), `lead_ultragoth` for themed.
+      const stem = artStem(id, look);
+      for (const f of MUSICIAN_FRAMES) {
+        atlas.add(`m_${stem}_${f}`, MUSICIAN_FRAME.w, MUSICIAN_FRAME.h, (ctx) => paintMusician(ctx, id, POSES[f], look));
+      }
+      atlas.add(`portrait_${stem}`, 128, 150, (ctx) => paintPortrait(ctx, id, 128, 150, true, look));
+      atlas.add(`solo_${stem}`, 120, 120, (ctx) => paintSoloEmblem(ctx, id, 120, look));
+      // captured (desaturated, drained) pose for siphon capsules
+      atlas.add(`m_${stem}_captive`, MUSICIAN_FRAME.w, MUSICIAN_FRAME.h, (ctx) => paintCaptive(ctx, id, look));
     }
-    atlas.add(`portrait_${id}`, 128, 150, (ctx) => paintPortrait(ctx, id, 128, 150));
-    atlas.add(`solo_${id}`, 120, 120, (ctx) => paintSoloEmblem(ctx, id, 120));
-    // captured (desaturated, drained) pose for siphon capsules
-    atlas.add(`m_${id}_captive`, MUSICIAN_FRAME.w, MUSICIAN_FRAME.h, (ctx) => {
-      paintMusician(ctx, id, { phase: 0, run: false, bob: 0, strum: 0 });
-      ctx.globalCompositeOperation = 'source-atop';
-      ctx.fillStyle = 'rgba(40,10,60,0.55)';
-      ctx.fillRect(0, 0, 72, 88);
-      ctx.globalCompositeOperation = 'source-over';
-    });
   }
   // unknown / missing member silhouette for the HUD
   atlas.add('portrait_missing', 128, 150, (ctx) => {

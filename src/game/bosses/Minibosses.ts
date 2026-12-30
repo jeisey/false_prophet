@@ -3,7 +3,7 @@
  * telegraph at least one beat ahead, so fights stay fair on a phone screen.
  */
 import Phaser from 'phaser';
-import { MINIBOSSES, type MinibossKind } from '../../data/enemies';
+import { MINIBOSSES, type IslandMiniboss } from '../../data/enemies';
 import { MINIBOSS_LINES } from '../../data/lore';
 import { T } from '../art/atlas';
 import { INV_RES, setFrame } from '../sceneUtil';
@@ -27,7 +27,7 @@ export class MinibossBrain implements Brain {
 
   constructor(
     private gs: GameScene,
-    readonly kind: MinibossKind,
+    readonly kind: IslandMiniboss,
     private homeX: number,
     private homeY: number,
     private onDefeat: () => void,
@@ -40,7 +40,7 @@ export class MinibossBrain implements Brain {
     }[kind];
   }
 
-  static spawn(gs: GameScene, kind: MinibossKind, x: number, y: number, rescued: number, onDefeat: () => void): Enemy | null {
+  static spawn(gs: GameScene, kind: IslandMiniboss, x: number, y: number, rescued: number, onDefeat: () => void): Enemy | null {
     const def = MINIBOSSES[kind];
     const brain = new MinibossBrain(gs, kind, x, y, onDefeat);
     const hp = Math.round(def.hp * (1 + 0.35 * rescued) * (1 + gs.run.elapsed / 60 / 45));
@@ -366,7 +366,7 @@ export class SiphonCoreBrain implements Brain {
   onBeat(e: Enemy): void {
     if (e.invulnerable) return;
     this.beats++;
-    if (this.beats % 8 === 0) this.gs.director.waveAround(e.x, e.y, ['tick', 'maraca'], 3, 200);
+    if (this.beats % 8 === 0) this.gs.director.waveAround(e.x, e.y, [this.gs.stage.fodder, this.gs.stage.grunt], 3, 200);
   }
 
   onDeath(e: Enemy): void {

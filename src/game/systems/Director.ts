@@ -1,25 +1,13 @@
 /**
  * Spawn director: density, enemy mix and elites ramp with the clock, the
- * region, and the size of the band (louder band -> the island answers).
+ * region, and the size of the band (louder band -> the station answers).
  * Swarm pulses and elite entrances land on bar lines.
  */
-import { REGIONS } from '../../data/island';
-import type { EnemyKind } from '../../data/enemies';
+import { ENEMIES, type EnemyKind } from '../../data/enemies';
 import { RUN_SECONDS, SPAWN } from '../../config/gameConfig';
 import type { Enemy } from '../enemies/Enemy';
 import type { GameScene } from '../scenes/GameScene';
 import { layout } from '../Layout';
-
-/** Minutes of elapsed run time before a species can appear. */
-const UNLOCK_MIN: Record<EnemyKind, number> = {
-  tick: 0,
-  maraca: 0,
-  castanet: 0.6,
-  tambourine: 1.4,
-  mantis: 2.2,
-  tuba: 3.2,
-  metronome: 4.5,
-};
 
 export class Director {
   private budget = 0;
@@ -53,10 +41,11 @@ export class Director {
   pickKind(): EnemyKind {
     const L = this.gs.band.leader;
     const region = this.gs.terrain.regionAt(L.x, L.y);
-    const def = REGIONS.find((r) => r.id === region) ?? REGIONS[0];
+    const { map, unlockMin, fodder } = this.gs.stage;
+    const def = map.regions.find((r) => r.id === region) ?? map.regions[0];
     const minutes = this.gs.run.elapsed / 60;
-    const entries = Object.entries(def.mix).filter(([k]) => minutes >= UNLOCK_MIN[k as EnemyKind]) as [EnemyKind, number][];
-    if (entries.length === 0) return 'tick';
+    const entries = Object.entries(def.mix).filter(([k]) => minutes >= (unlockMin[k as EnemyKind] ?? 0)) as [EnemyKind, number][];
+    if (entries.length === 0) return fodder;
     const total = entries.reduce((a, [, w]) => a + w, 0);
     let r = Math.random() * total;
     for (const [k, w] of entries) {
@@ -90,6 +79,7 @@ export class Director {
 
   update(dt: number): void {
     if (!this.enabled) return;
+    const { fodder, grunt } = this.gs.stage;
     const en = this.gs.enemies;
     this.budget += this.rate() * dt;
     let guard = 6;
@@ -100,12 +90,12 @@ export class Director {
       }
       this.budget -= 1;
       const kind = this.pickKind();
-      const flying = kind === 'mantis';
+      const flying = !!ENEMIES[kind].flying;
       const p = this.spawnPoint(flying);
       if (!p) continue;
       const p2 = this.progress;
       const eliteChance = SPAWN.eliteChanceStart + (SPAWN.eliteChanceEnd - SPAWN.eliteChanceStart) * p2 + (this.gs.run.surgeTriggered ? 0.02 : 0);
-      const elite = this.pendingElite || (kind !== 'tick' && Math.random() < eliteChance);
+      const elite = this.pendingElite || (kind !== fodder && Math.random() < eliteChance);
       if (elite && !this.pendingElite) {
         // elites make their entrance on the next bar line
         this.pendingElite = true;
@@ -113,9 +103,9 @@ export class Director {
         continue;
       }
       en.spawn(kind, p[0], p[1], { elite: false });
-      // packs: ticks and maracas come in groups
-      if ((kind === 'tick' || kind === 'maraca') && Math.random() < 0.5) {
-        const extra = kind === 'tick' ? 2 + Math.floor(Math.random() * 3) : 1;
+      // packs: fodder and grunts come in groups
+      if ((kind === fodder || kind === grunt) && Math.random() < 0.5) {
+        const extra = kind === fodder ? 2 + Math.floor(Math.random() * 3) : 1;
         for (let i = 0; i < extra; i++) en.spawn(kind, p[0] + (Math.random() - 0.5) * 50, p[1] + (Math.random() - 0.5) * 50);
       }
     }
@@ -124,11 +114,12 @@ export class Director {
   onBar(bar: number): void {
     if (!this.enabled) return;
     const gs = this.gs;
+    const { fodder, grunt } = gs.stage;
     if (this.pendingElite) {
       this.pendingElite = false;
       let kind = this.pickKind();
-      if (kind === 'tick') kind = 'maraca';
-      const p = this.spawnPoint(kind === 'mantis', 0.6);
+      if (kind === fodder) kind = grunt;
+      const p = this.spawnPoint(!!ENEMIES[kind].flying, 0.6);
       if (p) {
         const e = gs.enemies.spawn(kind, p[0], p[1], { elite: true });
         if (e) {
@@ -140,7 +131,7 @@ export class Director {
     // swarm pulse: a pack rolls in on the downbeat every N bars
     if (bar > 0 && bar % SPAWN.swarmEveryBars === 0 && this.gs.run.elapsed > 40) {
       const n = Math.round((6 + this.progress * 14) * this.pressure);
-      const kind: EnemyKind = this.progress > 0.35 && Math.random() < 0.5 ? 'maraca' : 'tick';
+      const kind: EnemyKind = this.progress > 0.35 && Math.random() < 0.5 ? grunt : fodder;
       const p = this.spawnPoint(false, 0.7);
       if (!p) return;
       for (let i = 0; i < n; i++) gs.enemies.spawn(kind, p[0] + (Math.random() - 0.5) * 120, p[1] + (Math.random() - 0.5) * 120);
@@ -170,7 +161,7 @@ export class Director {
       let px = x + Math.cos(a) * r;
       let py = y + Math.sin(a) * r;
       const kind = kinds[i % kinds.length];
-      if (kind !== 'mantis' && !this.gs.terrain.isWalkable(px, py)) {
+      if (!ENEMIES[kind].flying && !this.gs.terrain.isWalkable(px, py)) {
         const q = this.gs.terrain.nearestWalkable(px, py, 120);
         if (!q) continue;
         px = q[0];

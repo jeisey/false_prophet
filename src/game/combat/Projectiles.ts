@@ -7,7 +7,6 @@
  */
 import Phaser from 'phaser';
 import type { MemberId } from '../../data/band';
-import { BAND } from '../../data/band';
 import { T } from '../art/atlas';
 import { INV_RES } from '../sceneUtil';
 import type { Enemy } from '../enemies/Enemy';
@@ -45,7 +44,7 @@ export interface PlayerShot {
   scale: number;
 }
 
-export type EnemyShotKind = 'p_seed' | 'p_jingle' | 'p_orb' | 'p_note' | 'p_shard' | 'p_bubble';
+export type EnemyShotKind = 'p_seed' | 'p_jingle' | 'p_orb' | 'p_note' | 'p_shard' | 'p_bubble' | 'p_card' | 'p_chip' | 'p_coin';
 
 export interface EnemyShot {
   active: boolean;
@@ -94,7 +93,9 @@ export class Projectiles {
       };
       this.player.push(s);
     }
-    const color = BAND[owner].color;
+    // shots wear the owner's cosmetic accent (skin), never a hostile color
+    const look = this.gs.look(owner);
+    const color = look.fx;
     const frame = kind === 'bolt' ? 'fx_bolt' : kind === 'disc' ? 'fx_disc' : kind === 'orb' ? 'fx_orb' : kind === 'arc' ? 'fx_crescent' : 'fx_note';
     Object.assign(s, {
       active: true, kind, owner, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: 1.2, dmg,
@@ -103,7 +104,7 @@ export class Projectiles {
     Object.assign(s, opts);
     s.hit.clear();
     s.sprite.setTexture(...T(frame)).setVisible(true).setPosition(x, y).setRotation(angle);
-    s.sprite.setTint(kind === 'disc' ? 0xffffff : color).setAlpha(1);
+    s.sprite.setTint(kind === 'disc' ? look.fx2 : color).setAlpha(1);
     s.sprite.setScale(INV_RES * s.scale * (kind === 'arc' ? 1 : 1));
     s.glow.setVisible(kind !== 'arc').setPosition(x, y).setTint(color).setScale(INV_RES * 0.7 * s.scale).setAlpha(0.6);
     return s;
@@ -297,7 +298,7 @@ export class Projectiles {
         }
       }
       s.sprite.setPosition(s.x, s.y);
-      if (s.kind === 'p_jingle' || s.kind === 'p_shard') s.sprite.rotation += dt * 10;
+      if (s.kind === 'p_jingle' || s.kind === 'p_shard' || s.kind === 'p_card' || s.kind === 'p_chip') s.sprite.rotation += dt * 10;
       const dx = s.x - L.x;
       const dy = s.y - (L.y - 14);
       const d2 = dx * dx + dy * dy;

@@ -5,11 +5,12 @@
 import Phaser from 'phaser';
 import { App } from '../../app';
 import { BAND } from '../../data/band';
-import { INTRO_PANELS } from '../../data/lore';
 import { beginGameplay } from '../../flow';
 import { layout } from '../Layout';
+import { MUSICIAN_FRAME } from '../art/characters';
 import { FONT, img, INV_RES, particles, setFrame, setupScreenCamera, txt } from '../sceneUtil';
 import type { SfxName } from '../../audio/sfxBank';
+import { VegasIntro, type IntroStageArt } from './vegasIntro';
 
 const DURATIONS = [3.4, 3.4, 3.4, 3.2, 2.3, 3.4];
 
@@ -24,6 +25,8 @@ export class IntroScene extends Phaser.Scene {
   private hero: Phaser.GameObjects.Image | null = null;
   private done = false;
   private flash!: Phaser.GameObjects.Rectangle;
+  /** Per-stage panels; null = the island panels drawn below. */
+  private art: IntroStageArt | null = null;
 
   constructor() {
     super('intro');
@@ -46,6 +49,7 @@ export class IntroScene extends Phaser.Scene {
       wordWrap: { width: s.W - 80 },
     }).setOrigin(0.5);
     this.flash = this.add.rectangle(0, 0, s.W, s.H, 0xffffff, 0).setOrigin(0).setDepth(50);
+    this.art = App.stage.id === 'vegas' ? new VegasIntro(this, this.layer, this.flash, (name, volume) => this.sfx(name, volume)) : null;
     App.ui.showSkip(() => this.finish());
     this.input.on('pointerdown', () => this.next());
     this.input.keyboard?.on('keydown-SPACE', () => this.next());
@@ -56,7 +60,7 @@ export class IntroScene extends Phaser.Scene {
   private next(): void {
     if (this.done) return;
     this.panel++;
-    if (this.panel >= INTRO_PANELS.length) {
+    if (this.panel >= App.stage.intro.length) {
       this.finish();
       return;
     }
@@ -67,7 +71,7 @@ export class IntroScene extends Phaser.Scene {
   private finish(): void {
     if (this.done) return;
     this.done = true;
-    App.store.markIntroWatched();
+    App.store.markIntroWatched(App.stage.id);
     this.cameras.main.fadeOut(250, 0, 0, 0);
     this.time.delayedCall(260, () => beginGameplay());
   }
@@ -84,11 +88,27 @@ export class IntroScene extends Phaser.Scene {
     this.tweens.killAll();
     this.plane = null;
     this.hero = null;
-    const p = INTRO_PANELS[i];
+    const p = App.stage.intro[i];
     this.caption.setText(p.caption);
     this.captionBox.setVisible(!!p.caption);
     this.caption.setVisible(!!p.caption);
     this.sfx(p.sfx as SfxName | null, i === 4 ? 1 : 0.7);
+    if (this.art) this.art.build(i);
+    else this.buildIslandPanel(i);
+    // panel frame (torn comic border)
+    this.g.clear();
+    this.g.lineStyle(10, 0x07060a, 1);
+    this.g.strokeRect(6, 6 + s.safe.top, W - 12, H - 12 - s.safe.top - s.safe.bottom);
+    this.g.lineStyle(2, 0xefe4cc, 0.25);
+    this.g.strokeRect(14, 14 + s.safe.top, W - 28, H - 28 - s.safe.top - s.safe.bottom);
+    this.children.bringToTop(this.g);
+    this.children.bringToTop(this.captionBox);
+    this.children.bringToTop(this.caption);
+    this.children.bringToTop(this.flash);
+  }
+
+  private buildIslandPanel(i: number): void {
+    const { W, H } = layout.state;
     const cy = H * 0.42;
 
     // sky
@@ -149,7 +169,7 @@ export class IntroScene extends Phaser.Scene {
             angle: { min: 0, max: 360 },
             lifespan: 700,
             scale: { start: 1, end: 0 },
-            tint: BAND[id].color,
+            tint: App.look(id).fx,
             blendMode: 'ADD',
             frequency: 70,
             rotate: { onEmit: (_p, _k, v) => v },
@@ -163,7 +183,7 @@ export class IntroScene extends Phaser.Scene {
       this.flash.setAlpha(App.store.settings.reducedFlash ? 0.35 : 1);
       this.tweens.add({ targets: this.flash, alpha: 0, duration: 900 });
       if (!App.store.settings.reducedShake) this.cameras.main.shake(700, 0.02);
-      App.haptic([80, 40, 120]);
+      App.haptic('heavy');
       const crash = txt(this, W / 2, cy, 'CRASH.', { fontFamily: FONT.display, fontSize: '120px', color: '#ff2a2a', stroke: '#07060a', strokeThickness: 10 })
         .setOrigin(0.5)
         .setScale(3)
@@ -198,8 +218,9 @@ export class IntroScene extends Phaser.Scene {
       this.layer.add([wreck, fire]);
       this.tweens.add({ targets: fire, alpha: 0.25, yoyo: true, repeat: -1, duration: 240 });
       const starter = App.run?.starter ?? 'lead';
-      const glow = img(this, W / 2, H * 0.66, 'fx_glow').setTint(BAND[starter].color).setBlendMode(Phaser.BlendModes.ADD).setScale(5 * INV_RES).setAlpha(0);
-      this.hero = img(this, W / 2, H * 0.72, `m_${starter}_idle0`).setOrigin(0.5, 84 / 88).setScale(3 * INV_RES).setAlpha(0);
+      const look = App.look(starter);
+      const glow = img(this, W / 2, H * 0.66, 'fx_glow').setTint(look.fx).setBlendMode(Phaser.BlendModes.ADD).setScale(5 * INV_RES).setAlpha(0);
+      this.hero = img(this, W / 2, H * 0.72, look.sprite('idle0')).setOrigin(MUSICIAN_FRAME.originX, MUSICIAN_FRAME.originY).setScale(3 * INV_RES).setAlpha(0);
       this.layer.add([glow, this.hero]);
       this.tweens.add({ targets: [this.hero], alpha: 1, duration: 600 });
       this.tweens.add({ targets: glow, alpha: 0.7, duration: 1200, yoyo: true, repeat: -1 });
@@ -222,22 +243,17 @@ export class IntroScene extends Phaser.Scene {
       }).setOrigin(0.5);
       this.layer.add(name);
     }
-    // panel frame (torn comic border)
-    this.g.clear();
-    this.g.lineStyle(10, 0x07060a, 1);
-    this.g.strokeRect(6, 6 + s.safe.top, W - 12, H - 12 - s.safe.top - s.safe.bottom);
-    this.g.lineStyle(2, 0xefe4cc, 0.25);
-    this.g.strokeRect(14, 14 + s.safe.top, W - 28, H - 28 - s.safe.top - s.safe.bottom);
-    this.children.bringToTop(this.g);
-    this.children.bringToTop(this.captionBox);
-    this.children.bringToTop(this.caption);
-    this.children.bringToTop(this.flash);
   }
 
   update(_time: number, dms: number): void {
     if (this.done) return;
     const dt = dms / 1000;
     this.t += dt;
+    if (this.art) {
+      this.art.update(this.panel, this.t, dt);
+      if (this.t >= DURATIONS[this.panel]) this.next();
+      return;
+    }
     const W = layout.state.W;
     const H = layout.state.H;
     if (this.panel === 1 && Math.random() < 0.03) {
@@ -265,7 +281,7 @@ export class IntroScene extends Phaser.Scene {
       this.plane.y = H * 0.42 + Math.sin(this.t * 20) * 3;
     }
     if (this.panel === 5 && this.hero) {
-      setFrame(this.hero, `m_${App.run?.starter ?? 'lead'}_${Math.floor(this.t / 0.47) % 2 ? 'idle1' : 'idle0'}`);
+      setFrame(this.hero, App.look(App.run?.starter ?? 'lead').sprite(Math.floor(this.t / 0.47) % 2 ? 'idle1' : 'idle0'));
     }
     if (this.t >= DURATIONS[this.panel]) this.next();
   }

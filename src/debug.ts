@@ -7,9 +7,15 @@ import { App } from './app';
 import { BAND, MEMBER_ORDER, type MemberId } from './data/band';
 import { STEM_IDS } from './config/audioConfig';
 import { UPGRADE_IDS, type UpgradeId } from './data/upgrades';
-import { startRun } from './flow';
-import { SPIRE, WORLD } from './data/island';
+import { handleBack, handleLifecycle, resetHeldInputs, startRun } from './flow';
+import type { StageId } from './data/stages';
+import type { EnemyKind } from './data/enemies';
+import type { SkinId } from './data/skins';
+import { ART } from './game/art/atlas';
 import type { GameScene } from './game/scenes/GameScene';
+import type { HudScene } from './game/scenes/HudScene';
+import { layout } from './game/Layout';
+import type { LifecycleState } from './platform/types';
 
 function game(): GameScene | null {
   const g = App.game?.scene.getScene('game') as GameScene | null;
@@ -18,8 +24,8 @@ function game(): GameScene | null {
 
 export function installDebugHooks(): void {
   const api = {
-    startRun(member: MemberId = 'lead', skipIntro = true) {
-      startRun(member, skipIntro);
+    startRun(member: MemberId = 'lead', skipIntro = true, stage?: StageId) {
+      startRun(member, skipIntro, stage);
     },
     state() {
       const g = game();
@@ -29,6 +35,7 @@ export function installDebugHooks(): void {
         scenes: App.game.scene.getScenes(true).map((s) => s.scene.key),
         started: g?.started ?? false,
         phase: run?.phase,
+        stage: run?.stage.id,
         clock: run?.clockText,
         timeRemaining: run?.timeRemaining,
         elapsed: run?.elapsed,
@@ -47,6 +54,14 @@ export function installDebugHooks(): void {
         fps: Math.round(App.game.loop.actualFps),
         updateMs: g ? Math.round(g.perfMs * 100) / 100 : null,
         prof: g ? (() => { const p = Object.fromEntries(Object.entries(g.prof).map(([k, v]) => [k, Math.round(v * 10) / 10])); g.prof = {}; return p; })() : null,
+        signature: run?.signature,
+        signatureOutcome: run?.signatureOutcome,
+        signatureReward: run?.hasSignatureReward,
+        signaturesFired: g?.signatures.fired ?? 0,
+        paused: run?.isPaused,
+        loadout: run ? { ...run.loadout } : { ...App.store.settings.skins },
+        soloCooldown: run?.soloCooldown,
+        pendingLevelUps: run?.pendingLevelUps,
         kills: run?.stats.kills,
         dmgBy: run ? Object.fromEntries(Object.entries(run.stats.damageByMember).map(([k, v]) => [k, Math.round(v)])) : null,
       };
@@ -125,10 +140,11 @@ export function installDebugHooks(): void {
       for (const e of g.enemies.list) if (e.active && e.targetable && !e.invulnerable) g.combat.kill(e, null);
     },
     spirePos() {
-      return { x: SPIRE.x, y: SPIRE.y };
+      const { x, y } = App.stage.map.finale;
+      return { x, y };
     },
     portalPos() {
-      return { ...SPIRE.portal };
+      return { ...App.stage.map.finale.portal };
     },
     killAnchors() {
       const g = game();
@@ -146,6 +162,146 @@ export function installDebugHooks(): void {
         App.run.addBreakdown(1);
         g.input2.breakdown = true;
       }
+    },
+    // ---- milestone QA hooks (threshold triggers, freeze probes, input + cosmetics inspection)
+    /** Set HP to a fraction of max without a damage event (never arms the signature by itself). */
+    setHpFrac(frac: number) {
+      if (App.run) App.run.hp = App.run.maxHp * frac;
+    },
+    /** Raise max HP only (must not arm the signature). */
+    addMaxHp(n: number) {
+      if (App.run) App.run.maxHp += n;
+    },
+    /** Deal damage through the REAL hurtPlayer path (bypasses only post-hit invulnerability). */
+    hurt(amount: number) {
+      const g = game();
+      if (!g) return false;
+      (g as any).invulnT = 0;
+      const L = g.band.leader;
+      return g.hurtPlayer(amount, L.x + 1, L.y, 'debug');
+    },
+    sig() {
+      return App.ui.signatureState();
+    },
+    modal() {
+      return game()?.modalState() ?? null;
+    },
+    /** Movement input + leader velocity (for stick / response measurements). */
+    joy() {
+      const g = game();
+      const hud = App.game.scene.getScene('hud') as HudScene | null;
+      if (!g || !hud) return null;
+      const L = g.band.leader;
+      return { ...hud.joystickState(), input: { ...g.input2 }, vx: L.vx, vy: L.vy, px: L.x, py: L.y, soloCooldown: g.run.soloCooldown };
+    },
+    /** Everything that must stand still while a hard-freeze modal is up. */
+    probe() {
+      const g = game();
+      const run = App.run;
+      if (!g || !run) return null;
+      const r2 = (v: number) => Math.round(v * 100) / 100;
+      return {
+        timeRemaining: run.timeRemaining,
+        elapsed: run.elapsed,
+        hp: run.hp,
+        soloCooldown: run.soloCooldown,
+        breakdownMeter: run.breakdownMeter,
+        xp: run.xp,
+        gameTime: g.gameTime,
+        band: g.band.members.map((m) => [m.id, r2(m.x), r2(m.y), r2(m.cd)]),
+        enemies: g.enemies.list.filter((e) => e.active).map((e) => [e.id, r2(e.x), r2(e.y), r2(e.hp), r2(e.atkCd)]),
+        shots: g.shots.enemy.filter((q) => q.active).map((q) => [r2(q.x), r2(q.y), r2(q.life)]),
+        playerShots: g.shots.player.filter((q) => q.active).map((q) => [r2(q.x), r2(q.y)]),
+        pickups: g.pickups.list.filter((q) => q.active).map((q) => [r2(q.x), r2(q.y)]),
+        release: g.objectives.sites.map((q) => r2(q.releaseT)),
+        beat: g.beat.beat,
+      };
+    },
+    /** Spawn ordinary enemies around the leader. */
+    spawn(kind: EnemyKind = 'tick', n = 6, dist = 120) {
+      const g = game();
+      if (!g) return 0;
+      const L = g.band.leader;
+      let made = 0;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        if (g.enemies.spawn(kind, L.x + Math.cos(a) * dist, L.y + Math.sin(a) * dist)) made++;
+      }
+      return made;
+    },
+    /** Fire a hostile shot at the leader from `dist` units away. */
+    shootAtPlayer(dist = 200, speed = 120) {
+      const g = game();
+      if (!g) return false;
+      const L = g.band.leader;
+      return !!g.shots.fireEnemy('p_seed', L.x + dist, L.y - 14, Math.PI, speed, 4);
+    },
+    /** Simulate Android Back / host lifecycle / focus loss through the real handlers. */
+    back() {
+      return handleBack();
+    },
+    lifecycle(state: LifecycleState) {
+      handleLifecycle(state);
+    },
+    blur() {
+      resetHeldInputs();
+    },
+    setSkin(member: MemberId, skin: SkinId) {
+      return App.store.setSkin(member, skin);
+    },
+    /** What is actually on screen for every band member right now. */
+    looks() {
+      const g = game();
+      const hud = App.game.scene.getScene('hud') as any;
+      return {
+        loadout: App.run ? { ...App.run.loadout } : { ...App.store.settings.skins },
+        members: g ? Object.fromEntries(g.band.members.map((m) => [m.id, { frame: m.sprite.frame.name, skin: m.look.skin, fx: m.look.fx, leader: m.isLeader }])) : {},
+        captives: g ? Object.fromEntries(g.objectives.sites.map((q) => [q.member, { frame: q.captive.frame.name, visible: q.captive.visible }])) : {},
+        hudPortrait: hud?.portrait?.frame?.name ?? null,
+        hudSolo: hud?.soloEmblem?.frame?.name ?? null,
+        hudRoster: hud?.indicators ? Object.fromEntries(hud.indicators.map((i: any) => [i.id, i.pic.frame.name])) : {},
+        shotTints: g ? [...new Set(g.shots.player.filter((q) => q.active).map((q) => q.color))] : [],
+      };
+    },
+    hasArt(key: string) {
+      return ART.has(key);
+    },
+    /** Atlas bookkeeping: these must not grow with menu visits or play time. */
+    artStats() {
+      return { pages: ART.pages.length, textures: App.game.textures.getTextureKeys().length };
+    },
+    haptics() {
+      return App.hapticLog.slice();
+    },
+    /** Layout transform + on-screen (client px) positions of HUD controls, for real-input tests. */
+    hudPoints() {
+      const hud = App.game.scene.getScene('hud') as any;
+      const s = layout.state;
+      const r = App.game.canvas.getBoundingClientRect();
+      const at = (o: { x: number; y: number } | undefined) => (o ? { x: r.left + o.x * s.unit, y: r.top + o.y * s.unit } : null);
+      return { unit: s.unit, rs: s.rs, W: s.W, H: s.H, dpr: window.devicePixelRatio, safe: s.safe, solo: at(hud?.soloZone), breakdown: at(hud?.bdZone), pause: at(hud?.pauseBtn) };
+    },
+    /** Schedule a gameplay-clock callback (proves delayed callbacks obey the freeze). */
+    armTimer(ms: number) {
+      const g = game();
+      if (!g) return false;
+      (window as any).__fpTimerFired = false;
+      g.time.delayedCall(ms, () => ((window as any).__fpTimerFired = true));
+      return true;
+    },
+    timerFired() {
+      return !!(window as any).__fpTimerFired;
+    },
+    /** Art frame of the starter in the story intro's wake-up panel (null before it). */
+    introHero() {
+      const intro = App.game.scene.getScene('intro') as any;
+      return App.game.scene.isActive('intro') ? (intro?.hero?.frame?.name ?? null) : null;
+    },
+    setSoloReady() {
+      if (App.run) App.run.soloCooldown = 0;
+    },
+    setSpeed(n: number) {
+      App.speed = n;
     },
     _g: () => game(),
     members: MEMBER_ORDER,
@@ -328,8 +484,9 @@ export class Autopilot {
 function findPath(gs: GameScene, sx: number, sy: number, tx: number, ty: number): [number, number][] {
   const S = 32;
   const t = gs.terrain;
-  const cols = Math.ceil(WORLD.width / S);
-  const rows = Math.ceil(WORLD.height / S);
+  const { world } = gs.stage.map;
+  const cols = Math.ceil(world.width / S);
+  const rows = Math.ceil(world.height / S);
   const idx = (c: number, r: number) => r * cols + c;
   const sc = Math.floor(sx / S);
   const sr = Math.floor(sy / S);

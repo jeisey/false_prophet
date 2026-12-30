@@ -4,7 +4,6 @@
  * keeps extrapolating from real time so beat-driven gameplay never freezes.
  */
 import { App } from '../../app';
-import { BEAT_DURATION } from '../../config/audioConfig';
 
 export interface BeatListener {
   onSixteenth?(index: number): void;
@@ -35,8 +34,36 @@ export class BeatClock {
     this.lastAudio = -1;
   }
 
+  /**
+   * Re-align with the transport after a modal freeze WITHOUT emitting the
+   * ticks that passed (or the one in progress): the music kept playing while
+   * the simulation was frozen, and none of those beats may fire attacks,
+   * spawns or boss patterns when control returns. The next tick that fires is
+   * the next real one.
+   */
+  resync(): void {
+    // never step backwards past ticks that already fired
+    const a = Math.max(this.beat, this.readAudioBeat());
+    this.beat = a;
+    this.stall = 0;
+    this.lastAudio = -1;
+    this.last16 = Math.floor(a * 4 + 1e-6);
+    this.lastBeat = Math.floor(a + 1e-6);
+    this.lastBar = Math.floor(a / 4 + 1e-6);
+  }
+
   private readAudioBeat(): number {
     return Math.max(0, App.audio.getCurrentBeat());
+  }
+
+  /** Seconds per beat of the song that is playing. */
+  get beatDur(): number {
+    return App.audio.beatDur;
+  }
+
+  /** Seconds per bar of the song that is playing. */
+  get barDur(): number {
+    return App.audio.barDur;
   }
 
   /** Fraction through the current beat (0 on the beat). */
@@ -63,7 +90,7 @@ export class BeatClock {
       if (a < this.beat - 2) this.beat = a; // transport restarted
     } else {
       this.stall += realDt;
-      if (this.stall > 0.2) this.beat += realDt / BEAT_DURATION;
+      if (this.stall > 0.2) this.beat += realDt / this.beatDur;
     }
     const s16 = Math.floor(this.beat * 4 + 1e-6);
     if (s16 > this.last16) {

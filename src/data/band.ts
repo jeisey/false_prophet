@@ -34,6 +34,8 @@ export interface BandMemberDef {
   rescueLine: string;
   /** Line used when this member starts the run. */
   wakeLine: string;
+  /** The same moment on level 2: second wreck, less patience. */
+  vegasWakeLine: string;
   /** One quip on first sight of maracas etc. (used sparingly). */
   quip: string;
 }
@@ -56,6 +58,7 @@ export const BAND: Record<MemberId, BandMemberDef> = {
     spareGear: 'SPARE STRINGS',
     rescueLine: 'Took you long enough. Where is my pick?',
     wakeLine: '...that’s new.',
+    vegasWakeLine: 'Second vehicle this year.',
     quip: 'Of course it’s maracas.',
   },
   rhythm: {
@@ -75,6 +78,7 @@ export const BAND: Record<MemberId, BandMemberDef> = {
     spareGear: 'FRESH PICKS',
     rescueLine: 'Stay behind me. I’ve got the low end of the wall.',
     wakeLine: '...that’s new.',
+    vegasWakeLine: 'I liked that bus.',
     quip: 'Of course it’s maracas.',
   },
   bass: {
@@ -94,6 +98,7 @@ export const BAND: Record<MemberId, BandMemberDef> = {
     spareGear: 'HEAVY GAUGE STRINGS',
     rescueLine: 'They were trying to TUNE me.',
     wakeLine: '...that’s new.',
+    vegasWakeLine: 'The desert is in B flat. I hate it.',
     quip: 'Of course it’s maracas.',
   },
   drums: {
@@ -113,6 +118,7 @@ export const BAND: Record<MemberId, BandMemberDef> = {
     spareGear: 'SPARE STICKS',
     rescueLine: 'Count me in! One, two — whatever, just GO!',
     wakeLine: '...that’s new.',
+    vegasWakeLine: 'Did we land it? Tell me we landed it.',
     quip: 'Of course it’s maracas.',
   },
   vocals: {
@@ -132,6 +138,7 @@ export const BAND: Record<MemberId, BandMemberDef> = {
     spareGear: 'MIC CABLE',
     rescueLine: 'Their choir is off-key. Let’s fix that.',
     wakeLine: '...that’s new.',
+    vegasWakeLine: 'My voice. My coat. My BUS.',
     quip: 'Of course it’s maracas.',
   },
 };

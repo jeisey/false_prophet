@@ -7,10 +7,13 @@
 import Phaser from 'phaser';
 import { App } from '../../app';
 import { BAND, MEMBER_ORDER, type MemberId } from '../../data/band';
-import { REGIONS, type RegionId } from '../../data/island';
+import type { RegionId } from '../../data/map';
 import { UPGRADES, type UpgradeId } from '../../data/upgrades';
 import { formatClock } from '../../state/RunState';
+import { JOYSTICK, SIGNATURE } from '../../config/gameConfig';
+import { JoystickModel, joystickTuning } from '../../input/joystick';
 import { layout, type LayoutState } from '../Layout';
+import { stageLook } from '../world/stageLook';
 import { FONT, INV_RES, img, setupScreenCamera, txt } from '../sceneUtil';
 import type { GameScene } from './GameScene';
 
@@ -26,7 +29,7 @@ interface Indicator {
   suppressed: boolean;
 }
 
-const JOY_R = 58;
+const SIG_LINE = SIGNATURE.hpThreshold;
 
 /** Only touch a Text's color when it actually changes (each change re-renders the text). */
 function recolor(t: Phaser.GameObjects.Text, c: string): Phaser.GameObjects.Text {
@@ -38,11 +41,16 @@ function recolor(t: Phaser.GameObjects.Text, c: string): Phaser.GameObjects.Text
 }
 
 export class HudScene extends Phaser.Scene {
+  /** Movement vector (magnitude 0..1) read by the game each frame. */
   joyX = 0;
   joyY = 0;
+  /** The ONE pointer that owns movement (-1 = none). Other pointers stay free for SOLO / BREAKDOWN. */
   private joyId = -1;
-  private joyOx = 0;
-  private joyOy = 0;
+  /** Pure stick math in CSS pixels (see src/input/joystick.ts). */
+  private joy = new JoystickModel();
+  /** While true no new movement touch is accepted (modal open). */
+  private inputBlocked = false;
+  private sigTag!: Phaser.GameObjects.Text;
   private joyBase!: Phaser.GameObjects.Image;
   private joyKnob!: Phaser.GameObjects.Image;
   private joyHint!: Phaser.GameObjects.Image;
@@ -117,6 +125,9 @@ export class HudScene extends Phaser.Scene {
     this.bdVisible = false;
     this.joyId = -1;
     this.joyX = this.joyY = 0;
+    this.joy.end();
+    this.joy.setTuning(joystickTuning(App.store.settings.stickSensitivity));
+    this.inputBlocked = false;
     this.joyHintT = 7;
     this.stormLevel = 0;
     // The scene instance is reused across runs: clear anything still on a timer.
@@ -133,47 +144,51 @@ export class HudScene extends Phaser.Scene {
     const onLayout = (s: LayoutState) => {
       setupScreenCamera(this);
       this.layoutAll(s);
+      // the CSS<->logical transform just changed under the thumb: start clean
+      this.resetJoystick();
     };
     this.game.events.on('layout', onLayout);
-    this.events.once('shutdown', () => this.game.events.off('layout', onLayout));
+    const onInputReset = () => this.resetJoystick();
+    this.game.events.on('input-reset', onInputReset);
+    this.game.events.on('page-hidden', onInputReset);
+    const offSettings = App.store.onSettings((st) => this.joy.setTuning(joystickTuning(st.stickSensitivity)));
+    this.events.once('shutdown', () => {
+      this.game.events.off('layout', onLayout);
+      this.game.events.off('input-reset', onInputReset);
+      this.game.events.off('page-hidden', onInputReset);
+      offSettings();
+      this.resetJoystick();
+    });
 
     this.input.addPointer(2);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
-      if (over.length > 0 || this.joyId !== -1 || this.controlsHidden) return;
+      // Buttons (SOLO, BREAKDOWN, pause, mute) own their own pointers; movement
+      // owns exactly one. A second thumb can never steal or cancel the first.
+      if (over.length > 0 || this.joyId !== -1 || this.controlsHidden || this.inputBlocked) return;
       const s = layout.state;
-      const lx = p.x / s.rs;
       const ly = p.y / s.rs;
       if (ly < s.safe.top + 110) return; // top HUD strip
       this.joyId = p.id;
-      this.joyOx = lx;
-      this.joyOy = ly;
-      this.joyBase.setPosition(lx, ly).setVisible(true).setAlpha(0.9);
-      this.joyKnob.setPosition(lx, ly).setVisible(true);
+      const c = this.toCss(p);
+      this.joy.start(c.x, c.y);
+      this.joyX = this.joyY = 0;
+      this.drawStick();
+      this.joyBase.setVisible(true).setAlpha(0.9);
+      this.joyKnob.setVisible(true);
       this.joyHintT = 0;
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (p.id !== this.joyId) return;
-      const s = layout.state;
-      let lx = p.x / s.rs;
-      let ly = p.y / s.rs;
-      let dx = lx - this.joyOx;
-      let dy = ly - this.joyOy;
-      let d = Math.hypot(dx, dy);
-      if (d > JOY_R) {
-        // the stick origin follows the thumb so it never feels pinned
-        this.joyOx = lx - (dx / d) * JOY_R;
-        this.joyOy = ly - (dy / d) * JOY_R;
-        dx = lx - this.joyOx;
-        dy = ly - this.joyOy;
-        d = JOY_R;
-        this.joyBase.setPosition(this.joyOx, this.joyOy);
+      if (!p.isDown) {
+        // the button/finger was released somewhere we got no event for
+        this.resetJoystick();
+        return;
       }
-      this.joyKnob.setPosition(lx, ly);
-      const mag = Math.max(0, Math.min(1, (d - 5) / (JOY_R - 5)));
-      this.joyX = d > 0 ? (dx / d) * mag : 0;
-      this.joyY = d > 0 ? (dy / d) * mag : 0;
-      void lx;
-      void ly;
+      const c = this.toCss(p);
+      this.joy.move(c.x, c.y);
+      this.joyX = this.joy.x;
+      this.joyY = this.joy.y;
+      this.drawStick();
     });
     const release = (p: Phaser.Input.Pointer) => {
       if (p.id !== this.joyId) return;
@@ -181,14 +196,46 @@ export class HudScene extends Phaser.Scene {
     };
     this.input.on('pointerup', release);
     this.input.on('pointerupoutside', release);
-    this.input.on('gameout', () => this.resetJoystick());
+    // NOTE: no reset on 'gameout'. Phaser raises it whenever the touch passes
+    // over ANY DOM element above the canvas or reaches the screen edge, which
+    // used to kill a held direction and force a new touch. A held thumb keeps
+    // steering; real releases / cancels are caught above and in sync().
   }
 
+  /** Pointer position in CSS pixels (canvas px -> logical units -> CSS px). */
+  private toCss(p: Phaser.Input.Pointer): { x: number; y: number } {
+    const s = layout.state;
+    const k = s.unit / s.rs;
+    return { x: p.x * k, y: p.y * k };
+  }
+
+  /** Place the ring + knob from the stick model (CSS px -> logical units). */
+  private drawStick(): void {
+    const u = layout.state.unit || 1;
+    const ringCss = Math.max(JOYSTICK.minVisualRadius, this.joy.tuning.followRadius * 1.3);
+    const k = (ringCss / u / 70) * INV_RES;
+    this.joyBase.setPosition(this.joy.originX / u, this.joy.originY / u).setScale(k);
+    this.joyKnob.setPosition(this.joy.thumbX / u, this.joy.thumbY / u).setScale(k);
+  }
+
+  /** Drop the movement touch and zero the vector (release, cancel, modal, blur, resize, shutdown). */
   resetJoystick(): void {
     this.joyId = -1;
+    this.joy.end();
     this.joyX = this.joyY = 0;
     this.joyBase?.setVisible(false);
     this.joyKnob?.setVisible(false);
+  }
+
+  /** Modal open/closed: while blocked, no touch can start steering or press a button. */
+  setInputBlocked(blocked: boolean): void {
+    this.inputBlocked = blocked;
+    if (blocked) this.resetJoystick();
+  }
+
+  /** Debug/test: the movement pointer id and stick state. */
+  joystickState(): { pointer: number; x: number; y: number; originX: number; originY: number; radius: number; blocked: boolean } {
+    return { pointer: this.joyId, x: this.joyX, y: this.joyY, originX: this.joy.originX, originY: this.joy.originY, radius: this.joy.tuning.radius, blocked: this.inputBlocked };
   }
 
   private buildTextures(): void {
@@ -220,6 +267,9 @@ export class HudScene extends Phaser.Scene {
   private build(): void {
     const leader = App.run!.starter;
     const col = BAND[leader];
+    // identity color (col) marks whose slot this is; the look supplies the
+    // skin's portrait/emblem art and the cosmetic effect accent
+    const look = App.look(leader);
     this.vignette = this.add.image(0, 0, 'vignette').setOrigin(0).setAlpha(0.9);
     this.storm = this.add.rectangle(0, 0, 10, 10, 0x3a1466, 0).setOrigin(0);
     this.lowHp = this.add.image(0, 0, 'vignette_red').setOrigin(0).setAlpha(0);
@@ -227,14 +277,17 @@ export class HudScene extends Phaser.Scene {
 
     // --- health block
     this.portraitFrame = this.add.rectangle(0, 0, 56, 64, 0x07060a).setStrokeStyle(3, col.color).setOrigin(0);
-    this.portrait = img(this, 0, 0, `portrait_${leader}`).setOrigin(0).setScale(0.39 * INV_RES);
+    this.portrait = img(this, 0, 0, look.portrait).setOrigin(0).setScale(0.39 * INV_RES);
     this.nameT = txt(this, 0, 0, col.name, { fontFamily: FONT.brush, fontSize: '24px', color: col.colorCss, stroke: '#07060a', strokeThickness: 5 });
     this.hpBar = this.add.graphics();
     this.hpText = txt(this, 0, 0, '', { fontFamily: FONT.ui, fontStyle: '700', fontSize: '13px', color: '#ffffff' }).setOrigin(0.5);
+    this.sigTag = txt(this, 0, 0, '', { fontFamily: FONT.ui, fontStyle: '700', fontSize: '10px', color: look.fxCss, stroke: '#07060a', strokeThickness: 3, letterSpacing: 1 } as Phaser.Types.GameObjects.Text.TextStyle).setOrigin(0, 0.5);
     this.lvText = txt(this, 0, 0, 'LV 1', { fontFamily: FONT.ui, fontStyle: '700', fontSize: '12px', color: '#efe4cc', backgroundColor: '#07060a', padding: { x: 4, y: 1 } }).setOrigin(0.5);
     this.pauseBtn = img(this, 0, 0, 'ui_pause').setInteractive(new Phaser.Geom.Circle(40, 40, 40), Phaser.Geom.Circle.Contains);
     this.muteBtn = img(this, 0, 0, App.store.settings.muted ? 'ui_mute' : 'ui_sound').setInteractive(new Phaser.Geom.Circle(40, 40, 40), Phaser.Geom.Circle.Contains);
-    this.pauseBtn.on('pointerdown', () => this.gs.togglePause());
+    this.pauseBtn.on('pointerdown', () => {
+      if (!this.inputBlocked) this.gs.togglePause();
+    });
     this.muteBtn.on('pointerdown', () => {
       App.store.updateSettings({ muted: !App.store.settings.muted });
     });
@@ -250,7 +303,7 @@ export class HudScene extends Phaser.Scene {
     for (const id of MEMBER_ORDER) {
       const m = BAND[id];
       const frame = this.add.rectangle(0, 0, 32, 38, 0x07060a).setStrokeStyle(2, 0x333038).setOrigin(0);
-      const pic = img(this, 0, 0, `portrait_${id}`).setOrigin(0).setScale(0.235 * INV_RES);
+      const pic = img(this, 0, 0, App.look(id).portrait).setOrigin(0).setScale(0.235 * INV_RES);
       const shade = this.add.rectangle(0, 0, 32, 38, 0x07060a, 0.78).setOrigin(0);
       const q = txt(this, 0, 0, '?', { fontFamily: FONT.display, fontSize: '22px', color: '#5a5068' }).setOrigin(0.5);
       const name = txt(this, 0, 0, m.name, { fontFamily: FONT.ui, fontStyle: '700', fontSize: '10px', color: '#8a8290' }).setOrigin(0.5, 0);
@@ -261,13 +314,13 @@ export class HudScene extends Phaser.Scene {
     this.compassN = txt(this, 0, 0, 'N', { fontFamily: FONT.ui, fontStyle: '700', fontSize: '11px', color: '#efe4cc' }).setOrigin(0.5);
 
     // --- action buttons
-    this.soloGlow = img(this, 0, 0, 'fx_glow').setTint(col.color).setBlendMode(Phaser.BlendModes.ADD);
-    this.soloEmblem = img(this, 0, 0, `solo_${leader}`);
+    this.soloGlow = img(this, 0, 0, 'fx_glow').setTint(look.fx).setBlendMode(Phaser.BlendModes.ADD);
+    this.soloEmblem = img(this, 0, 0, look.solo);
     this.soloRing = this.add.graphics();
     this.soloLabel = txt(this, 0, 0, 'SOLO', { fontFamily: FONT.brush, fontSize: '26px', color: '#ffffff', stroke: '#07060a', strokeThickness: 6 }).setOrigin(0.5);
     this.soloZone = this.add.zone(0, 0, 150, 150).setInteractive(new Phaser.Geom.Circle(75, 75, 72), Phaser.Geom.Circle.Contains);
     this.soloZone.on('pointerdown', () => {
-      this.gs.input2.solo = true;
+      if (!this.inputBlocked) this.gs.input2.solo = true;
     });
     for (let i = 0; i < 4; i++) this.pips.push(this.add.rectangle(0, 0, 9, 9, 0xefe4cc, 0.3).setAngle(45));
     this.bdGlow = img(this, 0, 0, 'fx_glow').setTint(0xff5a1a).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
@@ -276,7 +329,7 @@ export class HudScene extends Phaser.Scene {
     this.bdLabel = txt(this, 0, 0, 'BREAKDOWN', { fontFamily: FONT.brush, fontSize: '17px', color: '#ffb36a', stroke: '#07060a', strokeThickness: 5 }).setOrigin(0.5).setVisible(false);
     this.bdZone = this.add.zone(0, 0, 130, 130).setInteractive(new Phaser.Geom.Circle(65, 65, 62), Phaser.Geom.Circle.Contains);
     this.bdZone.on('pointerdown', () => {
-      if (this.bdVisible) this.gs.input2.breakdown = true;
+      if (this.bdVisible && !this.inputBlocked) this.gs.input2.breakdown = true;
     });
     this.bdZone.disableInteractive();
 
@@ -315,6 +368,8 @@ export class HudScene extends Phaser.Scene {
     this.nameT.setPosition(lx + 64, top - 6);
     this.hpText.setPosition(lx + 64 + 61, top + 41);
     this.lvText.setPosition(lx + 28, top + 67);
+    // below the pause / mute buttons: clear of the centred objective banner
+    this.sigTag.setPosition(lx, top + 132);
     this.pauseBtn.setPosition(lx + 22, top + 100);
     this.muteBtn.setPosition(lx + 68, top + 100);
 
@@ -387,6 +442,16 @@ export class HudScene extends Phaser.Scene {
     g.fillRect(lx - 2, top + 53, hpw + 4, 8);
     g.fillStyle(0x7a3acc, 1);
     g.fillRect(lx, top + 55, hpw * run.xpProgress, 4);
+    // SIGNATURE: a notch at the 50% trigger line while the once-per-run
+    // opportunity is still unused, and a small READY / USED tag under the bar
+    const sig = run.signature;
+    if (sig === 'available') {
+      g.fillStyle(0xffffff, 0.85);
+      g.fillRect(lx + hpw * SIG_LINE - 1, top + 32, 2, 19);
+    }
+    const sigText = sig === 'used' ? '\u25C7 SIGNATURE USED' : sig === 'available' ? '\u25C6 SIGNATURE AT 50% HP' : '\u25C6 SIGNATURE!';
+    if (this.sigTag.text !== sigText) this.sigTag.setText(sigText);
+    recolor(this.sigTag, sig === 'used' ? '#6a6274' : App.look(run.starter).fxCss).setAlpha(sig === 'used' ? 0.7 : sig === 'available' ? 0.9 : 0.6 + 0.4 * pulse);
     this.hpText.setText(`${Math.ceil(run.hp)} / ${run.maxHp}`);
     this.lvText.setText(`LV ${run.level}`);
     this.lowHp.setAlpha(frac < 0.3 && !run.isOver ? (0.35 + 0.35 * pulse) * (1 - frac / 0.3) + 0.1 : 0);
@@ -462,7 +527,8 @@ export class HudScene extends Phaser.Scene {
     sr.lineStyle(7, 0x07060a, 0.8);
     sr.strokeCircle(sx, sy, 60);
     const prog = 1 - run.soloCooldown / Math.max(0.01, run.soloCooldownMax);
-    sr.lineStyle(5, BAND[run.starter].color, soloReady ? 1 : 0.8);
+    const fxCol = App.look(run.starter).fx;
+    sr.lineStyle(5, fxCol, soloReady ? 1 : 0.8);
     sr.beginPath();
     sr.arc(sx, sy, 60, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, prog));
     sr.strokePath();
@@ -472,7 +538,7 @@ export class HudScene extends Phaser.Scene {
     this.soloLabel.setAlpha(soloReady ? 1 : 0.5).setScale(soloReady ? 1 + 0.08 * pulse : 0.9);
     // beat pips: count through the bar
     const bi = Math.floor(beat) % 4;
-    this.pips.forEach((p, i) => p.setFillStyle(i <= bi ? BAND[run.starter].color : 0xefe4cc, i <= bi ? 1 : 0.25));
+    this.pips.forEach((p, i) => p.setFillStyle(i <= bi ? fxCol : 0xefe4cc, i <= bi ? 1 : 0.25));
 
     // BREAKDOWN
     if (run.breakdownUnlocked && !this.bdVisible && !this.controlsHidden) {
@@ -517,20 +583,28 @@ export class HudScene extends Phaser.Scene {
       bb.fillRect(W / 2 - bw / 2, y + 3, bw * Math.max(0, boss.hp / boss.maxHp), 8);
     } else this.bossName.setVisible(false);
 
+    // safety net: if the movement pointer is no longer down (cancelled touch,
+    // lost capture, release outside the window) the stick lets go this frame
+    if (this.joyId !== -1) {
+      const jp = this.input.manager.pointers.find((q) => q.id === this.joyId);
+      if (!jp || !jp.isDown) this.resetJoystick();
+    }
+
     // joystick hint for the first seconds
     this.joyHintT -= dt;
     this.joyHint.setVisible(s.touch && this.joyHintT > 0 && this.joyId === -1 && !this.controlsHidden).setAlpha(0.15 + 0.15 * pulse);
 
     // storm
+    const look = stageLook(run.stage.id).storm;
     this.stormFlash = Math.max(0, this.stormFlash - dt * 3);
     this.nextStormFlash -= dt;
     if (this.nextStormFlash <= 0) {
       this.nextStormFlash = (this.stormLevel ? 3 : 9) + Math.random() * 6;
       this.stormFlash = App.store.settings.reducedFlash ? 0.08 : this.stormLevel ? 0.35 : 0.15;
-      if (run.isRunning) gs.audio('thunder', { volume: 0.15 + 0.2 * this.stormLevel });
+      if (run.isRunning && !look.dry) gs.audio('thunder', { volume: 0.15 + 0.2 * this.stormLevel });
     }
-    const stormA = this.stormFlash > 0.02 ? this.stormFlash * 0.4 : 0.06 * this.stormLevel;
-    this.storm.setFillStyle(this.stormFlash > 0.02 ? 0xb8a0ff : 0x3a1466, stormA).setVisible(stormA > 0.005);
+    const stormA = this.stormFlash > 0.02 ? this.stormFlash * 0.4 : look.haze * this.stormLevel;
+    this.storm.setFillStyle(this.stormFlash > 0.02 ? look.flash : look.tint, stormA).setVisible(stormA > 0.005);
     this.flashRect.setVisible(this.flashRect.fillAlpha > 0.005);
 
     // timed text
@@ -687,8 +761,9 @@ export class HudScene extends Phaser.Scene {
   }
 
   regionBanner(id: RegionId): void {
-    const reg = REGIONS.find((r) => r.id === id);
-    const name = reg?.name ?? (id === 'spire' ? 'THE RESONANCE SPIRE' : '');
+    const { map, text } = App.stage;
+    const reg = map.regions.find((r) => r.id === id);
+    const name = reg?.name ?? (id === map.finale.region ? text.finaleName : '');
     if (!name) return;
     this.regionText.setText(name);
     this.regionT = 2.6;
@@ -716,7 +791,7 @@ export class HudScene extends Phaser.Scene {
   hideControls(): void {
     this.controlsHidden = true;
     this.resetJoystick();
-    for (const o of [this.soloEmblem, this.soloRing, this.soloLabel, this.soloGlow, this.bdBtn, this.bdRing, this.bdLabel, this.bdGlow, this.joyHint, ...this.pips]) o.setVisible(false);
+    for (const o of [this.soloEmblem, this.soloRing, this.soloLabel, this.soloGlow, this.bdBtn, this.bdRing, this.bdLabel, this.bdGlow, this.joyHint, this.sigTag, ...this.pips]) o.setVisible(false);
     this.soloZone.disableInteractive();
     this.bdZone.disableInteractive();
     this.edge.clear();
@@ -760,7 +835,7 @@ export class HudScene extends Phaser.Scene {
     this.slam(
       [
         { text: 'FULL BAND', font: FONT.display, size: 74, color: '#ffffff', y: -20 },
-        { text: 'BREAKDOWN UNLOCKED — THE SPIRE IS OPEN', font: FONT.brush, size: 20, color: '#ffb36a', y: 40 },
+        { text: `BREAKDOWN UNLOCKED — ${App.stage.text.finaleOpen}`, font: FONT.brush, size: 20, color: '#ffb36a', y: 40 },
       ],
       2.4,
       0xff6a1f,
