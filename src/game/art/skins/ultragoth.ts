@@ -7,7 +7,7 @@ import { BUILDS, drawArm, drawFace, drawHairBack, drawHairFront, drawLeg, type B
 import { PAL, blob, circle, ellipse, fillStroke, halftone, line, poly, shade, stroke, withAlpha, withGlow, type Ctx } from '../paint';
 import { CX, bustPath, fxOf, hand, outside, stance, stud, type Pt, type ThemedLook } from './kit';
 
-const fx = fxOf('lead');
+const fx = fxOf('lead', 'ultragoth');
 const VELVET = '#22123a';
 const VELVET_LIT = '#3d1f63';
 const IRON = '#191522';

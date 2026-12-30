@@ -8,7 +8,7 @@
  * head-local units (head centre at 0,0; ~17 wide x 19 tall).
  */
 import type { MemberId } from '../../../data/band';
-import { SKINS, type SkinId } from '../../../data/skins';
+import { skinDef, type SkinId } from '../../../data/skins';
 import type { Pose } from '../characters';
 import { PAL, blob, circle, fillStroke, line, numToHex, rng, stroke, type Ctx } from '../paint';
 
@@ -26,11 +26,14 @@ export interface ThemedLook {
   frame: { div: number; y: number };
   /** Bust + head in head-local units; `bottom` is the lower edge of the cell. */
   portrait(ctx: Ctx, bottom: number): void;
+  /** Optional extra portrait layers in cell space, behind / in front of the bust. */
+  backdrop?(ctx: Ctx, w: number, h: number): void;
+  overlay?(ctx: Ctx, w: number, h: number): void;
 }
 
-/** The themed skin's effect accents (from the skin registry, never hard-coded). */
-export function fxOf(member: MemberId): { p: string; s: string } {
-  const fx = SKINS[member][1].fx;
+/** A themed skin's effect accents (from the skin registry, never hard-coded). */
+export function fxOf(member: MemberId, skin: SkinId): { p: string; s: string } {
+  const { fx } = skinDef(member, skin);
   return { p: numToHex(fx.primary), s: numToHex(fx.secondary) };
 }
 

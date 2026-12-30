@@ -8,7 +8,7 @@ import { BUILDS, drawArm, drawFace, drawHairFront, drawLeg, type Build, type Pos
 import { PAL, circle, distress, ellipse, fillStroke, halftone, line, linGrad, poly, rng, shade, stroke, withAlpha, withGlow, type Ctx } from '../paint';
 import { CX, bustPath, cuff, dashes, elbowOf, fxOf, hand, hazard, legPoint, outside, rod, stance, stud, type Pt, type ThemedLook } from './kit';
 
-const fx = fxOf('drums');
+const fx = fxOf('drums', 'junkyard');
 const STEEL = '#7d878e';
 const STEEL_DK = '#474f55';
 const TREAD = '#1b1e21';

@@ -8,7 +8,7 @@ import { BUILDS, drawArm, drawFace, drawLeg, type Build, type Pose } from '../ch
 import { PAL, blob, circle, ellipse, fillStroke, halftone, line, poly, shade, stroke, withAlpha, withGlow, type Ctx } from '../paint';
 import { CX, bustPath, cuff, elbowOf, fxOf, leopard, stance, stud, zebra, type Pt, type ThemedLook } from './kit';
 
-const fx = fxOf('rhythm');
+const fx = fxOf('rhythm', 'hairmetal');
 const HAIR = '#3b2113';
 const HAIR_HI = '#96622e';
 const LEATHER = '#17121a';

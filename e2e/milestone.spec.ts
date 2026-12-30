@@ -9,18 +9,17 @@ import { boot, centerOf, fp, openSignature, quickRun, Touches } from './helpers'
 const MEMBERS = ['lead', 'rhythm', 'bass', 'drums', 'vocals'] as const;
 const THEMED: Record<string, string> = { lead: 'ultragoth', rhythm: 'hairmetal', bass: 'gravedigger', drums: 'junkyard', vocals: 'blackmass' };
 const FRAMES = ['idle0', 'idle1', 'run0', 'run1', 'run2', 'run3', 'atk'];
-const stem = (m: string, themed: boolean) => (themed ? `${m}_${THEMED[m]}` : m);
+const WINTER: Record<string, string> = Object.fromEntries(MEMBERS.map((m) => [m, 'winterstorm']));
 
 const selected = (page: Page) => page.locator('.card.sel').getAttribute('data-id');
 const savedSkins = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('fp-breakdown.settings.v1') ?? '{}').skins ?? {});
 
 test.describe('character skins', () => {
-  test('all ten appearances have every required atlas frame', async ({ page }) => {
+  test('all fifteen appearances have every required atlas frame', async ({ page }) => {
     const errors = await boot(page);
     const missing: string[] = [];
     for (const m of MEMBERS) {
-      for (const themed of [false, true]) {
-        const s = stem(m, themed);
+      for (const s of [m, `${m}_${THEMED[m]}`, `${m}_${WINTER[m]}`]) {
         const keys = [...FRAMES.map((f) => `m_${s}_${f}`), `m_${s}_captive`, `portrait_${s}`, `solo_${s}`];
         for (const k of keys) if (!(await fp<boolean>(page, 'hasArt', k))) missing.push(k);
       }
@@ -35,9 +34,10 @@ test.describe('character skins', () => {
     await page.locator('.plate.big').click();
     await page.locator('.card[data-id=lead]').click();
     const pick = page.locator('.skin-pick');
-    await expect(pick.locator('.skin-btn')).toHaveCount(2);
+    await expect(pick.locator('.skin-btn')).toHaveCount(3);
     await expect(pick.locator('.skin-btn').nth(0)).toHaveText('ORIGINAL');
     await expect(pick.locator('.skin-btn').nth(1)).toHaveText('ULTRAGOTH');
+    await expect(pick.locator('.skin-btn').nth(2)).toHaveText('WINTERSTORM');
     await expect(pick.locator('[data-skin=original]')).toHaveAttribute('aria-checked', 'true');
     // readable, thumb-sized controls beside the preview, START still on screen
     const box = (await pick.locator('[data-skin=ultragoth]').boundingBox())!;
@@ -157,6 +157,43 @@ test.describe('character skins', () => {
     expect(looks.loadout).toEqual(THEMED);
     expect(looks.members.lead.frame).toMatch(/^m_lead_ultragoth_/);
     expect(looks.hudPortrait).toBe('portrait_lead_ultragoth');
+    expect(errors).toEqual([]);
+  });
+
+  test('a full WINTERSTORM band: picked by key and by tap, worn everywhere in the run', async ({ page }) => {
+    const errors = await boot(page);
+    await page.locator('.plate.big').click();
+    await page.locator('.card[data-id=lead]').click();
+    // K walks all three skins and wraps
+    const checked = () => page.locator('.skin-btn[aria-checked=true]').getAttribute('data-skin');
+    for (const want of ['ultragoth', 'winterstorm', 'original']) {
+      await page.keyboard.press('k');
+      expect(await checked()).toBe(want);
+    }
+    for (const m of MEMBERS) {
+      await page.locator(`.card[data-id=${m}]`).click();
+      await page.locator('[data-skin=winterstorm]').click();
+      await expect(page.locator('.dskin')).toHaveText(/^WINTERSTORM /);
+    }
+    expect(await savedSkins(page)).toEqual(WINTER);
+
+    await quickRun(page, 'lead');
+    expect((await fp<any>(page, 'state')).loadout).toEqual(WINTER);
+    // shots wear the winterstorm accent
+    await fp(page, 'god', true);
+    await fp(page, 'spawn', 'tick', 8, 150);
+    await expect.poll(async () => (await fp<any>(page, 'looks')).shotTints, { timeout: 8_000 }).toContain(0x8f86ff);
+    for (let i = 0; i < 4; i++) {
+      await fp(page, 'rescue');
+      await page.waitForTimeout(500);
+    }
+    await page.waitForTimeout(2500);
+    const looks = await fp<any>(page, 'looks');
+    for (const m of MEMBERS) {
+      expect(looks.members[m].frame).toMatch(new RegExp(`^m_${m}_winterstorm_`));
+      expect(looks.hudRoster[m]).toBe(`portrait_${m}_winterstorm`);
+    }
+    expect(looks.hudSolo).toBe('solo_lead_winterstorm');
     expect(errors).toEqual([]);
   });
 
@@ -407,9 +444,23 @@ for (const size of [
       await page.locator('.plate.big').click();
       for (const m of MEMBERS) {
         await page.locator(`.card[data-id=${m}]`).click();
+        await page.locator('[data-skin=winterstorm]').click();
+        await page.waitForTimeout(250);
+        await shot(`select-${m}-winterstorm`);
         await page.locator(`[data-skin=${THEMED[m]}]`).click();
         await inside('[data-act=start]');
         await inside('.skin-btn');
+        // three skins share one row, and no label spills out of its button
+        const btns = await page.locator('.skin-btn').evaluateAll((els) => els.map((e) => {
+          const text = document.createRange();
+          text.selectNodeContents(e);
+          return { top: e.getBoundingClientRect().top, w: e.clientWidth, tw: text.getBoundingClientRect().width, h: e.clientHeight, th: text.getBoundingClientRect().height };
+        }));
+        expect(new Set(btns.map((b) => Math.round(b.top))).size).toBe(1);
+        for (const b of btns) {
+          expect(b.tw).toBeLessThanOrEqual(b.w - 4);
+          expect(b.th).toBeLessThanOrEqual(b.h);
+        }
         await inside('.stage canvas');
         if (m === 'lead' || m === 'bass') {
           await page.waitForTimeout(250);

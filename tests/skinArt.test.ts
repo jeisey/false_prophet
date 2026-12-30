@@ -10,7 +10,7 @@ import { MEMBER_ORDER } from '../src/data/band';
 import { LOOK_FRAMES, SKINS, allAppearances, artStem } from '../src/data/skins';
 import type { ArtAtlas } from '../src/game/art/atlas';
 import { MUSICIAN_FRAME, MUSICIAN_FRAMES, registerCharacterArt } from '../src/game/art/characters';
-import { THEMED } from '../src/game/art/skins';
+import { THEMED, themedLook } from '../src/game/art/skins';
 
 interface Queued {
   w: number;
@@ -38,13 +38,17 @@ describe('character skin art contract', () => {
     expect(new Set(order).size).toBe(order.length);
   });
 
-  it('has ten appearances: Original + one themed skin per member', () => {
-    expect(allAppearances()).toHaveLength(10);
+  it('has fifteen appearances, and a painter for every themed skin in the registry', () => {
+    expect(allAppearances()).toHaveLength(15);
     for (const m of MEMBER_ORDER) {
-      expect(SKINS[m].map((s) => s.id)[0]).toBe('original');
-      expect(SKINS[m]).toHaveLength(2);
-      expect(THEMED[m].member).toBe(m);
-      expect(THEMED[m].skin).toBe(SKINS[m][1].id);
+      expect(SKINS[m][0].id).toBe('original');
+      // a registered skin without a painter would silently paint the Original
+      expect(THEMED[m].map((t) => t.skin)).toEqual(SKINS[m].slice(1).map((s) => s.id));
+      for (const t of THEMED[m]) {
+        expect(t.member).toBe(m);
+        expect(themedLook(m, t.skin)).toBe(t);
+      }
+      expect(themedLook(m, 'original')).toBeUndefined();
     }
   });
 
@@ -56,8 +60,8 @@ describe('character skin art contract', () => {
       expect(cells.has(look.solo), look.solo).toBe(true);
     }
     expect(cells.has('portrait_missing')).toBe(true);
-    // nothing else: 10 x (7 frames + captive + portrait + solo) + portrait_missing
-    expect(order).toHaveLength(10 * (LOOK_FRAMES.length + 3) + 1);
+    // nothing else: 15 x (7 frames + captive + portrait + solo) + portrait_missing
+    expect(order).toHaveLength(15 * (LOOK_FRAMES.length + 3) + 1);
   });
 
   it('uses one frame size for every musician and captive cell', () => {
@@ -90,8 +94,7 @@ describe('character skin art contract', () => {
 
   it('names themed keys with the skin id inserted after the member id', () => {
     const themed: Record<string, string> = { lead: 'ultragoth', rhythm: 'hairmetal', bass: 'gravedigger', drums: 'junkyard', vocals: 'blackmass' };
-    for (const m of MEMBER_ORDER) {
-      const stem = `${m}_${themed[m]}`;
+    for (const stem of MEMBER_ORDER.flatMap((m) => [`${m}_${themed[m]}`, `${m}_winterstorm`])) {
       for (const f of LOOK_FRAMES) expect(cells.has(`m_${stem}_${f}`), `m_${stem}_${f}`).toBe(true);
       expect(cells.has(`m_${stem}_captive`)).toBe(true);
       expect(cells.has(`portrait_${stem}`)).toBe(true);
