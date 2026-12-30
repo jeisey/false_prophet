@@ -8,6 +8,7 @@
 import { BREAKDOWN, PLAYER, RUN_SECONDS, SIGNATURE, SOLO, XP_THRESHOLDS } from '../config/gameConfig';
 import { MEMBER_ORDER, type MemberId } from '../data/band';
 import { DEFAULT_LOADOUT, sanitizeLoadout, type Loadout } from '../data/skins';
+import { DEFAULT_STAGE, STAGES, type StageDef, type StageId } from '../data/stages';
 import { computeModifiers, UPGRADES, UPGRADE_IDS, type Modifiers, type UpgradeId, type UpgradeRanks } from '../data/upgrades';
 
 export type RunPhase = 'intro' | 'playing' | 'victory' | 'defeat';
@@ -37,6 +38,8 @@ export interface RunStats {
 
 export class RunState {
   readonly starter: MemberId;
+  /** Where this run takes place (not to be confused with the XP `level`). */
+  readonly stage: StageDef;
   phase: RunPhase = 'intro';
   defeatReason: DefeatReason = null;
 
@@ -81,9 +84,10 @@ export class RunState {
 
   readonly stats: RunStats;
 
-  constructor(starter: MemberId, loadout: Loadout = DEFAULT_LOADOUT) {
+  constructor(starter: MemberId, loadout: Loadout = DEFAULT_LOADOUT, stage: StageId = DEFAULT_STAGE) {
     if (!MEMBER_ORDER.includes(starter)) throw new Error(`Unknown band member: ${starter}`);
     this.starter = starter;
+    this.stage = STAGES[stage];
     this.loadout = Object.freeze(sanitizeLoadout(loadout));
     this.band.push(starter);
     this.stats = {

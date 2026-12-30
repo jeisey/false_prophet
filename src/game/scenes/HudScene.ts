@@ -7,12 +7,13 @@
 import Phaser from 'phaser';
 import { App } from '../../app';
 import { BAND, MEMBER_ORDER, type MemberId } from '../../data/band';
-import { REGIONS, type RegionId } from '../../data/island';
+import type { RegionId } from '../../data/map';
 import { UPGRADES, type UpgradeId } from '../../data/upgrades';
 import { formatClock } from '../../state/RunState';
 import { JOYSTICK, SIGNATURE } from '../../config/gameConfig';
 import { JoystickModel, joystickTuning } from '../../input/joystick';
 import { layout, type LayoutState } from '../Layout';
+import { stageLook } from '../world/stageLook';
 import { FONT, INV_RES, img, setupScreenCamera, txt } from '../sceneUtil';
 import type { GameScene } from './GameScene';
 
@@ -594,15 +595,16 @@ export class HudScene extends Phaser.Scene {
     this.joyHint.setVisible(s.touch && this.joyHintT > 0 && this.joyId === -1 && !this.controlsHidden).setAlpha(0.15 + 0.15 * pulse);
 
     // storm
+    const look = stageLook(run.stage.id).storm;
     this.stormFlash = Math.max(0, this.stormFlash - dt * 3);
     this.nextStormFlash -= dt;
     if (this.nextStormFlash <= 0) {
       this.nextStormFlash = (this.stormLevel ? 3 : 9) + Math.random() * 6;
       this.stormFlash = App.store.settings.reducedFlash ? 0.08 : this.stormLevel ? 0.35 : 0.15;
-      if (run.isRunning) gs.audio('thunder', { volume: 0.15 + 0.2 * this.stormLevel });
+      if (run.isRunning && !look.dry) gs.audio('thunder', { volume: 0.15 + 0.2 * this.stormLevel });
     }
-    const stormA = this.stormFlash > 0.02 ? this.stormFlash * 0.4 : 0.06 * this.stormLevel;
-    this.storm.setFillStyle(this.stormFlash > 0.02 ? 0xb8a0ff : 0x3a1466, stormA).setVisible(stormA > 0.005);
+    const stormA = this.stormFlash > 0.02 ? this.stormFlash * 0.4 : look.haze * this.stormLevel;
+    this.storm.setFillStyle(this.stormFlash > 0.02 ? look.flash : look.tint, stormA).setVisible(stormA > 0.005);
     this.flashRect.setVisible(this.flashRect.fillAlpha > 0.005);
 
     // timed text
@@ -759,8 +761,9 @@ export class HudScene extends Phaser.Scene {
   }
 
   regionBanner(id: RegionId): void {
-    const reg = REGIONS.find((r) => r.id === id);
-    const name = reg?.name ?? (id === 'spire' ? 'THE RESONANCE SPIRE' : '');
+    const { map, text } = App.stage;
+    const reg = map.regions.find((r) => r.id === id);
+    const name = reg?.name ?? (id === map.finale.region ? text.finaleName : '');
     if (!name) return;
     this.regionText.setText(name);
     this.regionT = 2.6;
@@ -832,7 +835,7 @@ export class HudScene extends Phaser.Scene {
     this.slam(
       [
         { text: 'FULL BAND', font: FONT.display, size: 74, color: '#ffffff', y: -20 },
-        { text: 'BREAKDOWN UNLOCKED — THE SPIRE IS OPEN', font: FONT.brush, size: 20, color: '#ffb36a', y: 40 },
+        { text: `BREAKDOWN UNLOCKED — ${App.stage.text.finaleOpen}`, font: FONT.brush, size: 20, color: '#ffb36a', y: 40 },
       ],
       2.4,
       0xff6a1f,

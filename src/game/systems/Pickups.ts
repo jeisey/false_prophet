@@ -3,7 +3,6 @@
  */
 import Phaser from 'phaser';
 import { BAND } from '../../data/band';
-import { ROAD_CASES } from '../../data/island';
 import { BREAKDOWN, PICKUPS, PLAYER } from '../../config/gameConfig';
 import { T } from '../art/atlas';
 import { INV_RES } from '../sceneUtil';
@@ -45,7 +44,7 @@ export class Pickups {
   constructor(private gs: GameScene) {}
 
   createRoadCases(): void {
-    for (const [x, y] of ROAD_CASES) {
+    for (const [x, y] of this.gs.stage.map.roadCases) {
       const glow = this.gs.add.image(x, y - 10, ...T('fx_glow')).setTint(0xffcf3a).setBlendMode(Phaser.BlendModes.ADD).setScale(1.3 * INV_RES).setAlpha(0.45).setDepth(DEPTH.pickup);
       const sprite = this.gs.add.image(x, y, ...T('pk_case')).setOrigin(0.5, 0.85).setScale(INV_RES).setDepth(y);
       this.cases.push({ x, y, open: false, sprite, glow });

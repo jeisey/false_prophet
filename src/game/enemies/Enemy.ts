@@ -66,6 +66,8 @@ export class Enemy {
   extra: Phaser.GameObjects.Image | null = null;
   markIcon: Phaser.GameObjects.Image | null = null;
   lastFrame = '';
+  /** Shown instead of the walk cycle while set (a die mid-roll). */
+  frameOverride: string | null = null;
   /** Structures / bosses may hide the HP bar. */
   showHp = false;
   label = '';
@@ -90,5 +92,6 @@ export class Enemy {
     this.label = '';
     this.frameCount = 2;
     this.lastFrame = '';
+    this.frameOverride = null;
   }
 }

@@ -4,7 +4,6 @@
  * keeps extrapolating from real time so beat-driven gameplay never freezes.
  */
 import { App } from '../../app';
-import { BEAT_DURATION } from '../../config/audioConfig';
 
 export interface BeatListener {
   onSixteenth?(index: number): void;
@@ -57,6 +56,16 @@ export class BeatClock {
     return Math.max(0, App.audio.getCurrentBeat());
   }
 
+  /** Seconds per beat of the song that is playing. */
+  get beatDur(): number {
+    return App.audio.beatDur;
+  }
+
+  /** Seconds per bar of the song that is playing. */
+  get barDur(): number {
+    return App.audio.barDur;
+  }
+
   /** Fraction through the current beat (0 on the beat). */
   get beatFrac(): number {
     return this.beat - Math.floor(this.beat);
@@ -81,7 +90,7 @@ export class BeatClock {
       if (a < this.beat - 2) this.beat = a; // transport restarted
     } else {
       this.stall += realDt;
-      if (this.stall > 0.2) this.beat += realDt / BEAT_DURATION;
+      if (this.stall > 0.2) this.beat += realDt / this.beatDur;
     }
     const s16 = Math.floor(this.beat * 4 + 1e-6);
     if (s16 > this.last16) {

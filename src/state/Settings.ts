@@ -6,6 +6,7 @@ import { AUDIO_MIX } from '../config/audioConfig';
 import { JOYSTICK } from '../config/gameConfig';
 import type { MemberId } from '../data/band';
 import { DEFAULT_LOADOUT, isValidSkin, sanitizeLoadout, type Loadout, type SkinId } from '../data/skins';
+import { DEFAULT_STAGE, isStageId, type StageId } from '../data/stages';
 
 export interface Settings {
   musicVolume: number;
@@ -23,6 +24,19 @@ export interface Settings {
   skins: Loadout;
 }
 
+/** Records of one stage after the first. */
+export interface StageProgress {
+  /** Most time remaining on a victorious run (seconds), or null. */
+  best: number | null;
+  wins: number;
+  introWatched: boolean;
+}
+
+/**
+ * The top-level fields predate level 2 and keep meaning "level 1" (or the
+ * whole game, for run counts), so saves from older versions stay valid in both
+ * directions. Later stages live under `stages`.
+ */
 export interface Progress {
   /** Most time remaining on a victorious run (seconds), or null. */
   bestTimeRemaining: number | null;
@@ -30,6 +44,8 @@ export interface Progress {
   runsStarted: number;
   introWatched: boolean;
   lastStarter: MemberId | null;
+  lastStage: StageId;
+  stages: Partial<Record<StageId, StageProgress>>;
 }
 
 export interface StorageLike {
@@ -62,6 +78,8 @@ export const DEFAULT_PROGRESS: Progress = {
   runsStarted: 0,
   introWatched: false,
   lastStarter: null,
+  lastStage: DEFAULT_STAGE,
+  stages: {},
 };
 
 function safeStorage(): StorageLike | null {
@@ -93,6 +111,8 @@ export class Store {
       ...DEFAULT_PROGRESS,
       ...p,
       victoriesByMember: { ...DEFAULT_PROGRESS.victoriesByMember, ...(p?.victoriesByMember ?? {}) },
+      lastStage: isStageId(p?.lastStage) ? p.lastStage : DEFAULT_STAGE,
+      stages: sanitizeStages(p?.stages),
     };
     this.sanitize();
   }
@@ -164,26 +184,66 @@ export class Store {
     this.write(PROGRESS_KEY, this.progress);
   }
 
-  markIntroWatched(): void {
-    this.progress.introWatched = true;
+  /** Best time, wins and intro flag of a stage. */
+  stageProgress(stage: StageId): StageProgress {
+    const p = this.progress;
+    if (stage === DEFAULT_STAGE) {
+      const later = Object.values(p.stages).reduce((a, s) => a + (s?.wins ?? 0), 0);
+      const all = Object.values(p.victoriesByMember).reduce((a, b) => a + b, 0);
+      return { best: p.bestTimeRemaining, wins: Math.max(0, all - later), introWatched: p.introWatched };
+    }
+    return p.stages[stage] ?? { best: null, wins: 0, introWatched: false };
+  }
+
+  setLastStage(stage: StageId): void {
+    if (this.progress.lastStage === stage) return;
+    this.progress.lastStage = stage;
     this.saveProgress();
   }
 
-  recordRunStart(starter: MemberId): void {
+  markIntroWatched(stage: StageId = DEFAULT_STAGE): void {
+    if (stage === DEFAULT_STAGE) this.progress.introWatched = true;
+    else this.progress.stages[stage] = { ...this.stageProgress(stage), introWatched: true };
+    this.saveProgress();
+  }
+
+  recordRunStart(starter: MemberId, stage: StageId = DEFAULT_STAGE): void {
     this.progress.runsStarted++;
     this.progress.lastStarter = starter;
+    this.progress.lastStage = stage;
     this.saveProgress();
   }
 
-  /** Returns true if this is a new best. */
-  recordVictory(starter: MemberId, timeRemaining: number): boolean {
+  /** Returns true if this is a new best for the stage. */
+  recordVictory(starter: MemberId, timeRemaining: number, stage: StageId = DEFAULT_STAGE): boolean {
     this.progress.victoriesByMember[starter] = (this.progress.victoriesByMember[starter] ?? 0) + 1;
+    if (stage !== DEFAULT_STAGE) {
+      const s = this.stageProgress(stage);
+      const best = s.best === null || timeRemaining > s.best;
+      this.progress.stages[stage] = { ...s, wins: s.wins + 1, best: best ? timeRemaining : s.best };
+      this.saveProgress();
+      return best;
+    }
     const best = this.progress.bestTimeRemaining;
     const isBest = best === null || timeRemaining > best;
     if (isBest) this.progress.bestTimeRemaining = timeRemaining;
     this.saveProgress();
     return isBest;
   }
+}
+
+function sanitizeStages(raw: unknown): Partial<Record<StageId, StageProgress>> {
+  const out: Partial<Record<StageId, StageProgress>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, v] of Object.entries(raw as Record<string, Partial<StageProgress> | null>)) {
+    if (!isStageId(id) || id === DEFAULT_STAGE || !v) continue;
+    out[id] = {
+      best: typeof v.best === 'number' && Number.isFinite(v.best) ? v.best : null,
+      wins: Math.max(0, Math.floor(Number(v.wins)) || 0),
+      introWatched: !!v.introWatched,
+    };
+  }
+  return out;
 }
 
 function clamp01(v: number): number {

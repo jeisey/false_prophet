@@ -12,21 +12,23 @@ import { App } from '../../app';
 import { BAND, type MemberId } from '../../data/band';
 import { FINAL_BOSS } from '../../data/enemies';
 import { BOSS_LINES } from '../../data/lore';
-import { SPIRE } from '../../data/island';
+import { ISLAND_MAP } from '../../data/island';
 import { T } from '../art/atlas';
 import { INV_RES } from '../sceneUtil';
 import { DEPTH } from '../systems/Fx';
 import type { Brain, Enemy } from '../enemies/Enemy';
 import type { GameScene } from '../scenes/GameScene';
+import type { FinalBoss } from './registry';
 
 const RED = 0xff2a2a;
+const SPIRE = ISLAND_MAP.finale;
 
 interface Anchor {
   e: Enemy;
   member: MemberId | null;
 }
 
-export class NullMaestroBrain implements Brain {
+export class NullMaestroBrain implements Brain, FinalBoss {
   phase: 1 | 2 | 3 = 1;
   private t = 0;
   private beats = 0;

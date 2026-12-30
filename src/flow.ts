@@ -4,6 +4,7 @@
  */
 import { App } from './app';
 import type { MemberId } from './data/band';
+import { STAGES, type StageId } from './data/stages';
 import type { LifecycleState } from './platform/types';
 import { RunState } from './state/RunState';
 import type { GameScene } from './game/scenes/GameScene';
@@ -41,16 +42,18 @@ export function goToMenu(): void {
  * Begin a run. Call from inside a user gesture: the AudioContext is created /
  * resumed here so mobile browsers allow sound.
  */
-export function startRun(member: MemberId, skipIntro: boolean): void {
+export function startRun(member: MemberId, skipIntro: boolean, stage: StageId = App.stage.id): void {
   App.audio.initialize();
+  App.selectedStage = stage;
+  App.audio.setSong(STAGES[stage].song);
   void App.audio.load().catch(() => undefined);
   App.audio.stopTransport();
   App.selected = member;
   // The five-member cosmetic loadout is snapshotted here: changing a skin in
   // a menu can never alter a run in progress, and PLAY AGAIN picks up the
   // current selection.
-  App.run = new RunState(member, App.store.settings.skins);
-  App.store.recordRunStart(member);
+  App.run = new RunState(member, App.store.settings.skins, stage);
+  App.store.recordRunStart(member, stage);
   App.ui.clear();
   stopRunScenes();
   const sm = App.game.scene;

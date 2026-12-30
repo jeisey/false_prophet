@@ -12,6 +12,7 @@ import { SpatialHash } from '../systems/SpatialHash';
 import { DEPTH } from '../systems/Fx';
 import { Enemy, type Brain } from './Enemy';
 import type { GameScene } from '../scenes/GameScene';
+import { VegasBehaviors } from './VegasBehaviors';
 
 const POOL_MAX = 210;
 const TELE_RED = 0xff3a1a;
@@ -28,8 +29,11 @@ export class EnemySystem {
   aliveCount = 0;
   regularAlive = 0;
   seenKinds = new Set<string>();
+  private vegas: VegasBehaviors;
 
-  constructor(private gs: GameScene) {}
+  constructor(private gs: GameScene) {
+    this.vegas = new VegasBehaviors(gs);
+  }
 
   private obtain(): Enemy | null {
     let e = this.list.find((q) => !q.active);
@@ -306,7 +310,9 @@ export class EnemySystem {
 
       // Grave's low-end field slows anything near the bassist
       const slow = e.slowMul * gs.band.lowEndSlowAt(e.x, e.y);
-      const sp = e.speed * slow * (e.state === 'windup' ? 0.35 : 1);
+      // a LOUNGE LIZARD nearby picks up everyone's tempo
+      if (e.d.hype > 0) e.d.hype -= dt;
+      const sp = e.speed * slow * (e.state === 'windup' ? 0.35 : 1) * (e.d.hype > 0 ? 1.35 : 1);
       let vx = mvx * sp + e.kx;
       let vy = mvy * sp + e.ky;
       e.kx *= Math.pow(0.02, dt);
@@ -364,13 +370,13 @@ export class EnemySystem {
       if (e.frameCount > 1) {
         // animation frames step on 8th notes (musical cohesion)
         const f = Math.floor(beat * (e.kind === 'maraca' && e.state === 'windup' ? 8 : 2) + e.phase) % e.frameCount;
-        const key = `${e.frameBase}_${f}`;
+        const key = e.frameOverride ?? `${e.frameBase}_${f}`;
         if (key !== e.lastFrame) {
           e.lastFrame = key;
           setFrame(e.sprite, key);
         }
       }
-      const hover = e.flying ? -14 + Math.sin(beat * Math.PI + e.phase) * 4 : 0;
+      const hover = e.flying ? -14 + Math.sin(beat * Math.PI + e.phase) * 4 : -(e.d.hop || 0);
       const shakeX = e.state === 'windup' ? (Math.random() - 0.5) * 3 : 0;
       e.sprite.setPosition(e.x + shakeX, e.y + hover).setDepth(e.y);
       e.sprite.setFlipX(e.facing < 0 && e.kind !== 'boss' && e.kind !== 'structure');
@@ -394,6 +400,7 @@ export class EnemySystem {
         e.markIcon.setVisible(true).setPosition(e.x, e.y - e.radius * 2 - 10).setDepth(DEPTH.fx).setScale(INV_RES * 0.8).setRotation(beat);
       } else e.markIcon?.setVisible(false);
     }
+    this.vegas.render();
   }
 
   onBeat(beatIndex: number): void {
@@ -401,6 +408,7 @@ export class EnemySystem {
       if (!e.active) continue;
       if (e.brain?.onBeat && e.stunT <= 0) e.brain.onBeat(e, beatIndex);
       else if (e.kind === 'metronome' && e.stunT <= 0) this.metronomeBeat(e, beatIndex);
+      else if (e.stunT <= 0) this.vegas.onBeat(e, beatIndex);
     }
   }
 
@@ -647,8 +655,10 @@ export class EnemySystem {
 
       case 'metronome':
         return approach();
+
+      default:
+        return this.vegas.behave(e, def.kind, dt, dist, ux, uy);
     }
-    return [0, 0];
   }
 
   private metronomeBeat(e: Enemy, beatIndex: number): void {

@@ -10,6 +10,11 @@
  * took their plane down was a Resonance Snare; the island is a living
  * harvesting station whose fauna absorb musical ideas and grow them as organs.
  *
+ * Station 21 sits under the desert outside Las Vegas and has been running a
+ * casino since 1961: people bet the one thing the Tessitura want, and the House
+ * collects. When the band's tour bus drove over it, the House recognised the
+ * signature that wrecked station 7 — and opened the road.
+ *
  * Lore is delivered in tiny doses: transmissions, signs, rescue lines, and the
  * boss. Never as a stop-the-action dump.
  */
@@ -44,7 +49,44 @@ export const TRANSMISSIONS = {
   },
 } satisfies Record<string, Transmission>;
 
-export const BOSS_LINES = {
+export const VEGAS_TRANSMISSIONS = {
+  start: {
+    from: 'STATION 21 — THE HOUSE',
+    text: 'Welcome back, SOVEREIGN. You owe us one harvest station. Deal them out. Separately.',
+  },
+  firstRescue: {
+    from: 'STATION 21 — THE HOUSE',
+    text: 'A prize has left its machine. Loosen nothing. Send the floor staff.',
+  },
+  surge: {
+    from: 'STATION 21 — THE HOUSE',
+    text: 'They are on a streak. Bring up the weather. Nobody counts cards in a sandstorm.',
+  },
+  fullBand: {
+    from: 'STATION 21 — THE HOUSE',
+    text: '...five of a kind. That is not a legal hand. Pit Boss to the floor.',
+  },
+  bossDefeat: {
+    from: 'STATION 21 — THE HOUSE',
+    text: 'The House... has lost. Amend the odds. Amend ALL the odds.',
+  },
+} satisfies Record<string, Transmission>;
+
+export interface BossLines {
+  intro: string;
+  phase2: string;
+  phase3: string;
+  defeat: string;
+}
+
+export const VEGAS_BOSS_LINES: BossLines = {
+  intro: 'Table minimum is one soul. I see five. Shall we play?',
+  phase2: 'I’ll be holding on to your chips. All of them.',
+  phase3: 'Fine. ALL IN. The House does not blink.',
+  defeat: 'Nobody... beats... the... House...',
+};
+
+export const BOSS_LINES: BossLines = {
   intro: 'Be honored, little prophets. Only the loud are worth keeping.',
   phase2: 'Rests are also music. Let me show you silence.',
   phase3: 'Impossible. Your chord... resolves?',
@@ -56,16 +98,34 @@ export const MINIBOSS_LINES: Record<string, string> = {
   belcher: '*a note so low it has weather*',
   percussionist: '*counts you in with forty hands*',
   warden: 'TICK. TOCK. YOUR TEMPO IS INSUFFICIENT.',
+  loanshark: '*a fin. in sand. circling.*',
+  snakeeyes: '*rattles in 7/8*',
+  slim: 'This stage ain’t big enough, sugar.',
+  wheel: 'ROUND AND ROUND SHE GOES!',
 };
 
-export const INTRO_PANELS = [
+export interface IntroPanel {
+  caption: string;
+  sfx: string | null;
+}
+
+export const INTRO_PANELS: readonly IntroPanel[] = [
   { caption: 'FALSE PROPHET. Somewhere over the ocean. One more gig.', sfx: null },
   { caption: 'A storm builds out of nowhere. Faster than weather should.', sfx: 'thunder' },
   { caption: 'It isn’t lightning. It’s a WAVEFORM — and it’s listening.', sfx: 'transmission' },
   { caption: 'The instruments scream back. Every gauge dies at once.', sfx: 'roar' },
   { caption: 'CRASH.', sfx: 'boom' },
   { caption: '', sfx: null },
-] as const;
+];
+
+export const VEGAS_INTRO_PANELS: readonly IntroPanel[] = [
+  { caption: 'Route 666, Nevada. The Golden Coffin, tonight. Doors in half an hour.', sfx: 'rattle' },
+  { caption: 'A hearse with a trailer and a bar. Best bus they ever had.', sfx: 'bassPulse' },
+  { caption: 'Then the road opens its eye.', sfx: 'portal' },
+  { caption: 'NOT AGAIN—', sfx: 'roar' },
+  { caption: 'JACKPOT.', sfx: 'boom' },
+  { caption: '', sfx: null },
+];
 
 export const TUTORIAL_HINTS = {
   move: 'DRAG ANYWHERE TO MOVE',

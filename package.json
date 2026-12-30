@@ -19,6 +19,7 @@
     "ios:add": "node scripts/ios-cap.mjs add",
     "ios:sync": "node scripts/ios-cap.mjs sync",
     "audio:generate": "python3 scripts/generate-placeholder-audio.py",
+    "audio:generate:level2": "python3 scripts/generate-level2-audio.py",
     "audio:verify": "node scripts/verify-audio.mjs"
   },
   "dependencies": {

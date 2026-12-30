@@ -6,7 +6,8 @@
 import { App } from '../app';
 import { BAND, MEMBER_ORDER, type MemberId } from '../data/band';
 import { UPGRADES, type UpgradeId } from '../data/upgrades';
-import { STEM_FILES, STEM_IDS, type StemId } from '../config/audioConfig';
+import { STEM_IDS, type StemId } from '../config/audioConfig';
+import { STAGES, STAGE_ORDER, isStageId, type StageId } from '../data/stages';
 import { ART } from '../game/art/atlas';
 import { MUSICIAN_FRAME } from '../game/art/characters';
 import { ART_RES, JOYSTICK } from '../config/gameConfig';
@@ -86,6 +87,7 @@ export class Overlay {
   /** First meaningful gesture on the title unlocks Web Audio + starts loading stems. */
   private unlockAudio(): void {
     App.audio.initialize();
+    App.audio.setSong(App.stage.song);
     void App.audio.load().catch(() => undefined);
   }
 
@@ -94,7 +96,8 @@ export class Overlay {
   showTitle(): void {
     this.backdrop('title');
     const skull = ART.dataUrl('sigil');
-    const best = App.store.progress.bestTimeRemaining;
+    const bests = STAGE_ORDER.map((id) => App.store.stageProgress(id).best).filter((t): t is number => t !== null);
+    const best = bests.length ? Math.max(...bests) : null;
     const wins = Object.values(App.store.progress.victoriesByMember).reduce((a, b) => a + b, 0);
     const el = this.screen(
       'title',
@@ -143,12 +146,19 @@ export class Overlay {
         ${wins ? `<span class="wins" title="Victories">&#9733;${wins}</span>` : ''}
         <span class="name">${m.name}</span><span class="role">${m.role}</span></button>`;
     }).join('');
+    const venues = STAGE_ORDER.map((id) => {
+      const st = STAGES[id];
+      const p = App.store.stageProgress(id);
+      const tag = p.best !== null ? `BEST ${formatClock(p.best)}` : p.introWatched ? st.place : id === 'island' ? st.place : 'NEW VENUE';
+      return `<button class="venue" role="radio" data-stage="${id}" style="--vc:${st.accentCss}" aria-label="Level ${st.number}: ${esc(st.name)}, ${esc(st.place)}" title="${esc(st.blurb)}">
+        <span class="num">${st.number}</span><span class="vname">${esc(st.name)}</span><span class="vtag">${esc(tag)}</span></button>`;
+    }).join('');
     const el = this.screen(
       'select shade',
       `
       <button class="plate small corner-btn left" data-act="back" aria-label="Back">BACK</button>
       <h1 class="brush" style="margin-top:calc(var(--u)*56)">WHO WAKES UP FIRST?</h1>
-      <div class="fine" style="margin-top:calc(var(--u)*6)">YOU PLAY THEM. THE OTHER FOUR ARE OUT THERE.</div>
+      <div class="venues" role="radiogroup" aria-label="Venue">${venues}</div>
       <div class="lineup" role="radiogroup" aria-label="Band members">${cards}</div>
       <div class="stage"><canvas width="300" height="340" aria-hidden="true"></canvas></div>
       <div class="skin-pick" role="radiogroup" aria-label="Skin"></div>
@@ -197,6 +207,23 @@ export class Overlay {
       this.backdrop('hidden');
       App.selected = sel;
     };
+    const chooseVenue = (id: StageId) => {
+      if (id !== App.selectedStage) App.audio.playSfx('uiConfirm', { volume: 0.5, rate: 0.9 + STAGES[id].number * 0.1 });
+      App.selectedStage = id;
+      App.store.setLastStage(id);
+      if (App.audio.song.id !== STAGES[id].song.id) {
+        App.audio.setSong(STAGES[id].song);
+        void App.audio.load().catch(() => undefined);
+      }
+      el.querySelectorAll('.venue').forEach((v) => v.setAttribute('aria-checked', String((v as HTMLElement).dataset.stage === id)));
+    };
+    el.querySelectorAll('.venue').forEach((v) => {
+      v.addEventListener('click', () => {
+        const id = (v as HTMLElement).dataset.stage;
+        if (isStageId(id)) chooseVenue(id);
+      });
+    });
+    chooseVenue(App.selectedStage);
     const pick = (id: MemberId, scroll = true) => {
       if (id !== sel) App.audio.playSfx('uiClick', { volume: 0.6, rate: 0.9 + MEMBER_ORDER.indexOf(id) * 0.08 });
       sel = id;
@@ -246,7 +273,8 @@ export class Overlay {
     }
     const go = () => {
       App.audio.initialize();
-      startRun(sel, App.store.progress.introWatched && !App.store.settings.introAlways);
+      const stage = App.selectedStage;
+      startRun(sel, App.store.stageProgress(stage).introWatched && !App.store.settings.introAlways, stage);
     };
     this.click(startBtn, go, 'uiConfirm');
     this.click(el.querySelector('[data-act=back]'), () => this.showTitle());
@@ -260,6 +288,9 @@ export class Overlay {
         const list = skinsFor(sel);
         const cur = list.findIndex((q) => q.id === App.look(sel).skin);
         chooseSkin(list[(cur + 1) % list.length].id);
+      } else if (e.key === 'v' || e.key === 'V') {
+        // V cycles the venue
+        chooseVenue(STAGE_ORDER[(STAGE_ORDER.indexOf(App.selectedStage) + 1) % STAGE_ORDER.length]);
       } else if (e.key === 'Escape') this.showTitle();
       else if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) go();
       else return;
@@ -311,9 +342,9 @@ export class Overlay {
       ['fx_bolt', 'ATTACKS ARE AUTOMATIC', 'Your instrument fires on its own. Where you stand and which way you run decide what it hits.', '#2fe6ff'],
       [App.look(App.selected).solo, 'SOLO', touch ? 'Tap the big button when it glows. Every musician plays a different SOLO.' : 'Press SPACE when it glows. Every musician plays a different SOLO.', '#ff6a1f'],
       ['fx_mark', 'SIGNATURE', touch ? 'Once per run, the first hit that drops you below half health opens a short touch challenge. Nail it for a one-off rescue move — miss it and you just fight on.' : 'Once per run, the first hit that drops you below half health opens a short challenge (keys shown on screen). Nail it for a one-off rescue move.', '#ff5ccf'],
-      ['lm_capsule', 'FIND THE BAND', 'Follow the colored signals. Break each siphon, free your bandmate, and hear their part join the song.', '#9dff2e'],
+      [App.stage.id === 'vegas' ? 'lm_claw' : 'lm_capsule', 'FIND THE BAND', 'Follow the colored signals. Beat the guardian, free your bandmate, and hear their part join the song.', '#9dff2e'],
       ['ui_breakdown', 'BREAKDOWN', touch ? 'All five together unlocks the band super. Fill the meter, then unleash it.' : 'All five together unlocks it. Press SHIFT.', '#ff2a2a'],
-      ['boss_head', '18:00 ON THE CLOCK', 'Reunite FALSE PROPHET, destroy the Resonance Harvester and escape before the harvest completes.', '#efe4cc'],
+      [App.stage.id === 'vegas' ? 'pit_head' : 'boss_head', '18:00 ON THE CLOCK', 'Reunite FALSE PROPHET, beat whoever is running the place and take the portal out before time is up.', '#efe4cc'],
     ];
     const el = this.screen(
       'howto-screen dim',
@@ -373,14 +404,16 @@ export class Overlay {
   }
 
   showSettings(back: () => void, inRun: boolean): void {
+    // the stem check auditions the selected level's song
+    if (!inRun && !App.run) App.audio.setSong(App.stage.song);
     const el = this.screen(
       'settings dim',
       `<button class="plate small corner-btn left" data-act="back">BACK</button>
        <h1 class="brush" style="margin:calc(var(--u)*56) 0 calc(var(--u)*14)">SETTINGS</h1>
        <div class="panel">
          ${this.settingsRows()}
-         ${inRun ? '' : `<div class="row" style="margin-top:calc(var(--u)*8)"><span>STEM CHECK</span><span class="fine">TOGGLE EACH PART</span></div>
-         <div class="stems">${STEM_IDS.map((id) => `<button class="stem-btn" data-stem="${id}" aria-pressed="false" style="--sc:${BAND[id].colorCss}">${STEM_FILES[id].label.replace(' Guitar', '').toUpperCase()}</button>`).join('')}</div>
+         ${inRun ? '' : `<div class="row" style="margin-top:calc(var(--u)*8)"><span>STEM CHECK</span><span class="fine">${esc(App.audio.song.title)}</span></div>
+         <div class="stems">${STEM_IDS.map((id) => `<button class="stem-btn" data-stem="${id}" aria-pressed="false" style="--sc:${BAND[id].colorCss}">${App.audio.song.stems[id].label.replace(' Guitar', '').toUpperCase()}</button>`).join('')}</div>
          <div class="stem-status" aria-live="polite">Stems play in sync; each toggle lands on the next bar line.</div>`}
        </div>`,
     );
@@ -408,7 +441,7 @@ export class Overlay {
       if (App.audio.transportRunning && App.audio.status === 'running') {
         const bar = App.audio.getCurrentBar();
         const beat = App.audio.getCurrentBeat();
-        status.textContent = `BAR ${(Math.floor(bar) % 16) + 1}/16 · BEAT ${(Math.floor(beat) % 4) + 1} · ${on.size} STEM${on.size === 1 ? '' : 'S'} LIVE`;
+        status.textContent = `BAR ${(Math.floor(bar) % App.audio.song.barsPerLoop) + 1}/${App.audio.song.barsPerLoop} · BEAT ${(Math.floor(beat) % 4) + 1} · ${on.size} STEM${on.size === 1 ? '' : 'S'} LIVE`;
       }
       raf = requestAnimationFrame(updateStatus);
     };
@@ -612,17 +645,19 @@ export class Overlay {
       .join('');
     const ups = run.stats.upgradesChosen.map((u) => UPGRADES[u].name).join(', ') || '—';
     const reason = win
-      ? 'The spectral storm tears open. Five survivors, one song, and a plane-shaped hole in an alien harvest.'
+      ? run.stage.text.win
       : run.defeatReason === 'time'
-        ? 'The Resonance Harvester completes its extraction. FALSE PROPHET is filed away as a very loud specimen.'
-        : 'The band falls silent. The island keeps the recording.';
+        ? run.stage.text.loseTime
+        : run.stage.text.loseHealth;
+    const { winSmall, loseBig, newBest } = run.stage.text;
     const el = this.screen(
       'results dim',
-      `<div class="big">${win ? 'FALSE PROPHET<small>REUNITED</small>' : 'HARVEST<small>COMPLETE</small>'}</div>
-       ${win && isBest ? '<div class="new-best">NEW BEST ESCAPE</div>' : ''}
+      `<div class="big">${win ? `FALSE PROPHET<small>${esc(winSmall)}</small>` : `${esc(loseBig[0])}<small>${esc(loseBig[1])}</small>`}</div>
+       ${win && isBest ? `<div class="new-best">${esc(newBest)}</div>` : ''}
        <div class="reason">${reason}</div>
        <dl class="stats">
          ${win ? `<dt>TIME REMAINING</dt><dd>${formatClock(run.timeRemaining)}</dd>` : `<dt>SURVIVED</dt><dd>${formatClock(run.elapsed)}</dd>`}
+         <dt>VENUE</dt><dd>${esc(run.stage.name)}</dd>
          <dt>STARTING MEMBER</dt><dd style="color:${starter.colorCss}">${starter.name}</dd>
          <dt>BANDMATES RESCUED</dt><dd>${run.stats.rescueOrder.length} / 4</dd>
          <dt>ENEMIES DESTROYED</dt><dd>${run.stats.kills}</dd>
@@ -639,7 +674,7 @@ export class Overlay {
     this.current = 'results';
     const again = () => {
       App.audio.initialize();
-      startRun(run.starter, true);
+      startRun(run.starter, true, run.stage.id);
     };
     this.click(el.querySelector('[data-act=again]'), again, 'uiConfirm');
     this.click(el.querySelector('[data-act=menu]'), () => goToMenu());

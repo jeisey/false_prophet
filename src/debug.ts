@@ -8,7 +8,7 @@ import { BAND, MEMBER_ORDER, type MemberId } from './data/band';
 import { STEM_IDS } from './config/audioConfig';
 import { UPGRADE_IDS, type UpgradeId } from './data/upgrades';
 import { handleBack, handleLifecycle, resetHeldInputs, startRun } from './flow';
-import { SPIRE, WORLD } from './data/island';
+import type { StageId } from './data/stages';
 import type { EnemyKind } from './data/enemies';
 import type { SkinId } from './data/skins';
 import { ART } from './game/art/atlas';
@@ -24,8 +24,8 @@ function game(): GameScene | null {
 
 export function installDebugHooks(): void {
   const api = {
-    startRun(member: MemberId = 'lead', skipIntro = true) {
-      startRun(member, skipIntro);
+    startRun(member: MemberId = 'lead', skipIntro = true, stage?: StageId) {
+      startRun(member, skipIntro, stage);
     },
     state() {
       const g = game();
@@ -35,6 +35,7 @@ export function installDebugHooks(): void {
         scenes: App.game.scene.getScenes(true).map((s) => s.scene.key),
         started: g?.started ?? false,
         phase: run?.phase,
+        stage: run?.stage.id,
         clock: run?.clockText,
         timeRemaining: run?.timeRemaining,
         elapsed: run?.elapsed,
@@ -139,10 +140,11 @@ export function installDebugHooks(): void {
       for (const e of g.enemies.list) if (e.active && e.targetable && !e.invulnerable) g.combat.kill(e, null);
     },
     spirePos() {
-      return { x: SPIRE.x, y: SPIRE.y };
+      const { x, y } = App.stage.map.finale;
+      return { x, y };
     },
     portalPos() {
-      return { ...SPIRE.portal };
+      return { ...App.stage.map.finale.portal };
     },
     killAnchors() {
       const g = game();
@@ -482,8 +484,9 @@ export class Autopilot {
 function findPath(gs: GameScene, sx: number, sy: number, tx: number, ty: number): [number, number][] {
   const S = 32;
   const t = gs.terrain;
-  const cols = Math.ceil(WORLD.width / S);
-  const rows = Math.ceil(WORLD.height / S);
+  const { world } = gs.stage.map;
+  const cols = Math.ceil(world.width / S);
+  const rows = Math.ceil(world.height / S);
   const idx = (c: number, r: number) => r * cols + c;
   const sc = Math.floor(sx / S);
   const sr = Math.floor(sy / S);

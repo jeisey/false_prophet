@@ -4,41 +4,22 @@
  * under a minute of running, and routes are guided by trails, compass signals
  * and landmarks. Challenge comes from combat + the clock, not navigation.
  */
-import type { EnemyKind, MinibossKind } from './enemies';
-
-export type Vec = [number, number];
+import { scaler, type MapDef, type RegionDef, type SignDef, type SiteDef, type Vec } from './map';
 
 /** Global position scale for the handcrafted layout (tunes travel time). */
 export const MAP_SCALE_K = 1.55;
-const K = MAP_SCALE_K;
-const P = (v: number) => Math.round(v * K);
-const PV = (pts: Vec[]): Vec[] => pts.map(([x, y]) => [P(x), P(y)] as Vec);
+const { P, PV } = scaler(MAP_SCALE_K);
 
-export const WORLD = { width: P(3600), height: P(5600) };
-/** Collision/terrain grid resolution (units per cell). */
-export const CELL = 16;
+const WORLD = { width: P(3600), height: P(5600) };
 
-export type RegionId = 'beach' | 'rattlewood' | 'brassmire' | 'ridge' | 'crater' | 'spire';
-
-export interface RegionDef {
-  id: RegionId;
-  name: string;
-  /** Painted ground colors [base, highlight]. */
-  ground: [string, string];
-  poly: Vec[];
-  /** Enemy mix weights while the band is in this region. */
-  mix: Partial<Record<EnemyKind, number>>;
-  decor: { kind: string; density: number }[];
-}
-
-export const ISLAND_OUTLINE: Vec[] = PV([
+const ISLAND_OUTLINE: Vec[] = PV([
   [1800, 180], [2300, 230], [2800, 420], [3200, 760], [3420, 1250], [3450, 1800], [3380, 2400], [3450, 2950],
   [3400, 3600], [3250, 4200], [3000, 4650], [2700, 5000], [2350, 5300], [1900, 5430], [1450, 5360], [1050, 5150],
   [750, 4800], [450, 4350], [250, 3800], [200, 3200], [250, 2600], [180, 2000], [260, 1400], [500, 900], [900, 500],
   [1350, 260],
 ]);
 
-export const REGIONS: RegionDef[] = [
+const REGIONS: RegionDef[] = [
   {
     id: 'crater',
     name: 'THE SILENT CRATER',
@@ -82,7 +63,8 @@ export const REGIONS: RegionDef[] = [
 ];
 
 /** The Resonance Spire: final arena inside the Silent Crater. */
-export const SPIRE = {
+const SPIRE = {
+  region: 'spire' as const,
   x: P(1950),
   y: P(1260),
   /** Silence barrier ring radius (blocked until the full band assembles). */
@@ -92,21 +74,12 @@ export const SPIRE = {
   gateAngle: Math.PI / 2,
   gateHalfWidth: 0.34,
   portal: { x: P(1950), y: P(560) },
+  solid: { dx: 0, dy: -70, r: 70, squash: 1.6 },
 };
 
-export const START = { x: P(1800), y: P(4990) };
+const START = { x: P(1800), y: P(4990) };
 
-export interface SiteDef {
-  id: 'A' | 'B' | 'C' | 'D';
-  region: RegionId;
-  x: number;
-  y: number;
-  miniboss: MinibossKind;
-  /** Number of rescues required before this signal appears. */
-  unlockAfter: number;
-}
-
-export const SITES: SiteDef[] = [
+const SITES: SiteDef[] = [
   { id: 'A', region: 'rattlewood', x: P(760), y: P(3500), miniboss: 'maracon', unlockAfter: 0 },
   { id: 'B', region: 'brassmire', x: P(2840), y: P(3440), miniboss: 'belcher', unlockAfter: 0 },
   { id: 'C', region: 'ridge', x: P(720), y: P(1620), miniboss: 'percussionist', unlockAfter: 1 },
@@ -114,7 +87,7 @@ export const SITES: SiteDef[] = [
 ];
 
 /** Impassable rock walls: polylines with thickness. */
-export const CLIFFS: { pts: Vec[]; w: number }[] = [
+const CLIFFS: { pts: Vec[]; w: number }[] = [
   // The Spine — splits Rattlewood from Brassmire (two passes).
   { pts: PV([[1800, 2860], [1830, 3120]]), w: 110 },
   { pts: PV([[1840, 3400], [1790, 3700], [1770, 3960]]), w: 120 },
@@ -132,7 +105,7 @@ export const CLIFFS: { pts: Vec[]; w: number }[] = [
 ];
 
 /** Deep water (impassable) and bog (slows). Ellipses. */
-export const WATER: { x: number; y: number; rx: number; ry: number; kind: 'deep' | 'bog' }[] = [
+const WATER: { x: number; y: number; rx: number; ry: number; kind: 'deep' | 'bog' }[] = [
   { x: P(1830), y: P(4460), rx: P(150), ry: P(70), kind: 'deep' },
   { x: P(2550), y: P(3700), rx: P(170), ry: P(110), kind: 'bog' },
   { x: P(3050), y: P(3150), rx: P(150), ry: P(120), kind: 'bog' },
@@ -142,14 +115,14 @@ export const WATER: { x: number; y: number; rx: number; ry: number; kind: 'deep'
 ];
 
 /** Solid props stamped into the collision grid. */
-export const SOLIDS: { x: number; y: number; r: number }[] = [
+const SOLIDS: { x: number; y: number; r: number }[] = [
   // Plane fuselage (drawn as a landmark), wing
   { x: P(1480), y: P(4870), r: 60 }, { x: P(1560), y: P(4820), r: 60 }, { x: P(1400), y: P(4920), r: 55 }, { x: P(1330), y: P(4970), r: 45 },
   { x: P(2140), y: P(4930), r: 40 },
 ];
 
 /** Trails painted on the ground to guide routes. */
-export const TRAILS: Vec[][] = ([
+const TRAILS: Vec[][] = ([
   [[1800, 5000], [1800, 4700], [1700, 4600], [1400, 4400], [1150, 4150], [950, 3850], [800, 3560]],
   [[1800, 4700], [1950, 4600], [2250, 4420], [2550, 4150], [2750, 3800], [2830, 3500]],
   [[800, 3440], [850, 3100], [900, 2860], [920, 2640], [820, 2300], [740, 1950], [720, 1680]],
@@ -161,19 +134,12 @@ export const TRAILS: Vec[][] = ([
 ] as Vec[][]).map(PV);
 
 /** Breakable road cases (contain an upgrade or supplies). */
-export const ROAD_CASES: Vec[] = PV([
+const ROAD_CASES: Vec[] = PV([
   [1560, 4680], [520, 4100], [1250, 3020], [2480, 3000], [3180, 4050], [420, 2280], [1300, 1500], [3150, 2350],
   [2350, 2250], [1030, 900],
 ]);
 
-export interface SignDef {
-  x: number;
-  y: number;
-  text: string;
-  style: 'region' | 'alien' | 'note';
-}
-
-export const SIGNS: SignDef[] = [
+const SIGNS: SignDef[] = [
   { x: P(1180), y: P(4280), text: 'RATTLEWOOD', style: 'region' },
   { x: P(2400), y: P(4300), text: 'BRASSMIRE', style: 'region' },
   { x: P(900), y: P(2820), text: 'FEEDBACK RIDGE', style: 'region' },
@@ -184,4 +150,25 @@ export const SIGNS: SignDef[] = [
 ];
 
 /** Radius of the cleared pad around each siphon site. */
-export const SIPHON_PAD_RADIUS = 260;
+const SIPHON_PAD_RADIUS = 260;
+
+export const ISLAND_MAP: MapDef = {
+  scale: MAP_SCALE_K,
+  world: WORLD,
+  outline: ISLAND_OUTLINE,
+  regions: REGIONS,
+  fallbackRegion: 'crater',
+  finale: SPIRE,
+  start: START,
+  sites: SITES,
+  cliffs: CLIFFS,
+  water: WATER,
+  solids: SOLIDS,
+  trails: TRAILS,
+  roads: [],
+  roadCases: ROAD_CASES,
+  slots: [],
+  signs: SIGNS,
+  padRadius: SIPHON_PAD_RADIUS,
+  background: '#03060b',
+};

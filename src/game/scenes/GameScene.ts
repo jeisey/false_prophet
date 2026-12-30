@@ -1,5 +1,5 @@
 /**
- * GameScene — the island. Orchestrates every gameplay system and owns the run
+ * GameScene — the stage being played. Orchestrates every gameplay system and owns the run
  * lifecycle: start (after audio is ready), rescues, full band, surge, boss,
  * escape, defeat.
  */
@@ -7,8 +7,9 @@ import Phaser from 'phaser';
 import { App } from '../../app';
 import { BAND, type MemberId } from '../../data/band';
 import { ENEMIES, type EnemyKind } from '../../data/enemies';
-import { START, SPIRE } from '../../data/island';
-import { TRANSMISSIONS, TUTORIAL_HINTS } from '../../data/lore';
+import { TUTORIAL_HINTS } from '../../data/lore';
+import type { StageDef, StageId } from '../../data/stages';
+import { VEGAS_RULES } from '../../data/vegas';
 import { BREAKDOWN, LEVEL_UP_HEAL, PACING, PLAYER, REGEN, RESCUE_HEAL, SIGNATURE } from '../../config/gameConfig';
 import { SIGNATURES } from '../../data/signatures';
 import type { Appearance } from '../../data/skins';
@@ -23,6 +24,7 @@ import { Telegraphs } from '../systems/Telegraphs';
 import { Pickups } from '../systems/Pickups';
 import { Director } from '../systems/Director';
 import { Objectives } from '../systems/Objectives';
+import { VegasRules } from '../systems/VegasRules';
 import { EnemySystem } from '../enemies/EnemySystem';
 import type { Enemy } from '../enemies/Enemy';
 import { Projectiles } from '../combat/Projectiles';
@@ -36,7 +38,17 @@ import type { HudScene } from './HudScene';
 import type { RunState, SignatureOutcome } from '../../state/RunState';
 import { Autopilot } from '../../debug';
 
-let cachedTerrain: Terrain | null = null;
+/** Collision grids are expensive to derive and immutable: keep one per stage. */
+const terrains = new Map<StageId, Terrain>();
+
+/** What a stage adds on top of the shared rules (traffic, weather, slots…). */
+export interface StageRules {
+  update(dt: number): void;
+  onBeat(beat: number): void;
+  /** The 9:30 surge. */
+  onSurge(): void;
+  destroy(): void;
+}
 
 export interface InputState {
   x: number;
@@ -61,6 +73,8 @@ export class GameScene extends Phaser.Scene {
   director!: Director;
   objectives!: Objectives;
   world!: WorldVisuals;
+  /** Stage-specific hazards and toys; null on stages without any. */
+  rules: StageRules | null = null;
 
   /** Filled by the HUD (touch) and keyboard each frame. */
   input2: InputState = { x: 0, y: 0, solo: false, breakdown: false };
@@ -74,8 +88,8 @@ export class GameScene extends Phaser.Scene {
   private zoom = 1;
   private zoomTarget = 1;
   private zoomHold = 0;
-  private camX = START.x;
-  private camY = START.y;
+  private camX = 0;
+  private camY = 0;
   private region = '';
   private cullTick = 0;
   /**
@@ -124,14 +138,21 @@ export class GameScene extends Phaser.Scene {
     this.pendingStemPulses = [];
     this.region = '';
 
-    if (!cachedTerrain) cachedTerrain = new Terrain();
-    this.terrain = cachedTerrain;
+    const { map } = run.stage;
+    let terrain = terrains.get(run.stage.id);
+    if (!terrain) {
+      terrain = new Terrain(map, run.stage.id === 'vegas' ? VEGAS_RULES.road.speedMul : 1);
+      terrains.set(run.stage.id, terrain);
+    }
+    this.terrain = terrain;
+    this.camX = map.start.x;
+    this.camY = map.start.y;
     this.terrain.barrierClosed = true;
     this.terrain.gateLocked = true;
 
-    this.cameras.main.setBackgroundColor('#03060b');
+    this.cameras.main.setBackgroundColor(map.background);
     this.fx = new Fx(this);
-    this.world = buildWorld(this, this.terrain, this.fx);
+    this.world = buildWorld(this, run.stage, this.terrain, this.fx);
     this.tele = new Telegraphs(this);
     this.beat = new BeatClock();
     this.enemies = new EnemySystem(this);
@@ -144,9 +165,10 @@ export class GameScene extends Phaser.Scene {
     this.director = new Director(this);
     this.objectives = new Objectives(this);
 
-    this.band.create(run.starter, START.x, START.y);
+    this.band.create(run.starter, map.start.x, map.start.y);
     this.objectives.create(run.missing);
     this.pickups.createRoadCases();
+    this.rules = run.stage.id === 'vegas' ? new VegasRules(this) : null;
 
     this.beat.add({
       onSixteenth: (i) => this.weapons.onSixteenth(i),
@@ -154,6 +176,7 @@ export class GameScene extends Phaser.Scene {
         if (!this.run.isRunning) return;
         this.enemies.onBeat(b);
         this.weapons.onBeat(b);
+        this.rules?.onBeat(b);
       },
       onBar: (bar) => {
         if (!this.run.isRunning) return;
@@ -182,6 +205,8 @@ export class GameScene extends Phaser.Scene {
       this.tweens.paused = false;
       this.modal = 'none';
       this.queuedChoices = [];
+      this.rules?.destroy();
+      this.rules = null;
       this.tuningEl?.remove();
       this.tuningEl = null;
       App.ui.hideAudioChip();
@@ -236,7 +261,7 @@ export class GameScene extends Phaser.Scene {
     const L = this.band.leader;
     this.fx.ring(L.x, L.y, L.color, 10, 120, 0.8, 'fx_ring_thick');
     this.hud()?.toast(layout.state.touch ? TUTORIAL_HINTS.move : TUTORIAL_HINTS.moveDesktop, '#efe4cc', 3.2);
-    this.time.delayedCall(2600, () => this.hud()?.transmission(TRANSMISSIONS.start.from, TRANSMISSIONS.start.text));
+    this.time.delayedCall(2600, () => this.transmit('start'));
   }
 
   private retryAudio(): void {
@@ -261,6 +286,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ------------------------------------------------------------------ helpers used by systems
+
+  get stage(): StageDef {
+    return this.run.stage;
+  }
 
   hud(): HudScene | null {
     const h = this.scene.get('hud') as HudScene | undefined;
@@ -514,7 +543,7 @@ export class GameScene extends Phaser.Scene {
       () => goToMenu(),
       () => {
         App.audio.initialize();
-        import('../../flow').then((f) => f.startRun(this.run.starter, true));
+        import('../../flow').then((f) => f.startRun(this.run.starter, true, this.run.stage.id));
       },
     );
   }
@@ -555,7 +584,7 @@ export class GameScene extends Phaser.Scene {
       this.fx.floatText(comp.x, comp.y - 70, `“${m.rescueLine}”`, m.colorCss, 17, 3.2, comp, '"Oswald", sans-serif');
     });
     if (run.stats.rescueOrder.length === 1) {
-      this.time.delayedCall(5000, () => this.hud()?.transmission(TRANSMISSIONS.firstRescue.from, TRANSMISSIONS.firstRescue.text));
+      this.time.delayedCall(5000, () => this.transmit('firstRescue'));
     }
     if (run.isFullBand) this.time.delayedCall(1900, () => this.fullBand());
   }
@@ -567,42 +596,49 @@ export class GameScene extends Phaser.Scene {
     this.fx.flash(0xffffff, 0.4, 400);
     this.fx.shake(0.012, 500);
     this.haptic('breakdown');
-    // the island flinches at the combined resonance
+    // the station flinches at the combined resonance
     this.combat.areaDamage(L.x, L.y, 520, 80, L.id, { knock: 500, noOctave: true });
     for (const id of ['lead', 'rhythm', 'bass', 'drums', 'vocals'] as MemberId[]) {
       this.fx.ring(L.x, L.y - 20, this.look(id).fx, 20, 300 + Math.random() * 200, 0.9, 'fx_ring_thick', 0.8);
     }
     this.objectives.openSpire();
-    this.time.delayedCall(3500, () => this.hud()?.transmission(TRANSMISSIONS.fullBand.from, TRANSMISSIONS.fullBand.text));
+    this.time.delayedCall(3500, () => this.transmit('fullBand'));
+  }
+
+  private transmit(id: keyof StageDef['transmissions']): void {
+    const t = this.stage.transmissions[id];
+    this.hud()?.transmission(t.from, t.text);
   }
 
   private triggerSurge(): void {
     this.run.surgeTriggered = true;
-    this.hud()?.phaseBanner('THE ISLAND STIRS');
-    this.hud()?.transmission(TRANSMISSIONS.surge.from, TRANSMISSIONS.surge.text);
+    this.hud()?.phaseBanner(this.stage.text.surge);
+    this.transmit('surge');
     this.hud()?.setStorm(1);
+    this.rules?.onSurge();
     this.audio('thunder', { volume: 0.7 });
     this.fx.flash(0xb455ff, 0.25, 300);
     this.fx.shake(0.006, 600);
   }
 
   onBossDefeated(): void {
-    this.hud()?.phaseBanner('THE STORM BREAKS');
+    this.hud()?.phaseBanner(this.stage.text.bossDown);
     this.hud()?.setStorm(0);
-    this.time.delayedCall(1500, () => this.hud()?.transmission(TRANSMISSIONS.bossDefeat.from, TRANSMISSIONS.bossDefeat.text));
+    this.time.delayedCall(1500, () => this.transmit('bossDefeat'));
   }
 
   victory(): void {
     if (this.ending) return;
     if (!this.run.extract()) return;
     this.ending = true;
-    const isBest = App.store.recordVictory(this.run.starter, this.run.timeRemaining);
+    const isBest = App.store.recordVictory(this.run.starter, this.run.timeRemaining, this.run.stage.id);
     this.audio('victory', { volume: 0.9 });
     this.audio('portal', { volume: 0.7 });
     this.haptic('victory');
     this.fx.flash(0x2fe6ff, 0.5, 600);
+    const { portal } = this.stage.map.finale;
     for (const m of this.band.members) {
-      this.tweens.add({ targets: m.sprite, alpha: 0, scale: 0.05, x: SPIRE.portal.x, y: SPIRE.portal.y, duration: 900, delay: Math.random() * 300 });
+      this.tweens.add({ targets: m.sprite, alpha: 0, scale: 0.05, x: portal.x, y: portal.y, duration: 900, delay: Math.random() * 300 });
     }
     this.hud()?.hideControls();
     this.time.delayedCall(1600, () => {
@@ -708,6 +744,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.ending) {
       this.director.update(dt);
       this.objectives.update(dt);
+      this.rules?.update(dt);
     }
     this.mark('director+objectives');
     this.tele.update(dt, this.gameTime);
@@ -740,7 +777,7 @@ export class GameScene extends Phaser.Scene {
       run.addBreakdown(BREAKDOWN.perSecondInCombat * dt);
     }
 
-    // the island surges at ~9:30
+    // the stage surges at ~9:30
     if (!run.surgeTriggered && run.timeRemaining <= PACING.surgeAtRemaining) this.triggerSurge();
 
     // Modal arbitration — one modal at a time, opened only at a safe boundary

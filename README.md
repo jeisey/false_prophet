@@ -17,6 +17,14 @@ The band is the progression system. Every rescued member:
 You start with one instrument playing alone. By the finale all five members are
 charging an alien conductor while the complete song finally plays.
 
+There are two levels, picked on the character screen (or with `V`), both
+unlocked from the start:
+
+| # | Level | Story | Song |
+| - | ----- | ----- | ---- |
+| 1 | **BREAKDOWN** — the island | the tour plane is snared out of the sky | BREAKDOWN, 128 BPM |
+| 2 | **DEAD NEON** — outside Vegas | the tour bus drives into a hole in Route 666, half an hour before doors at the Golden Coffin | DEAD MAN'S HAND, 144 BPM |
+
 ## Run it
 
 Requirements: Node.js 18+ (20/22 recommended) and npm. Python 3 is only needed
@@ -87,8 +95,9 @@ npm run test:e2e       # browser tests (Playwright, phone viewport); starts a de
                        # the five SIGNATURE challenges through real touch / keyboard
                        # input; freeze + pause overlap; skins; two-touch movement.
 node scripts/capture-skins.mjs   # repaints docs/skins-comparison.png + clipping report
-npm run audio:verify   # checks the five stems match the audio contract
-npm run audio:generate # regenerates the placeholder stems (python3, stdlib only)
+npm run audio:verify   # checks both songs' five stems match the audio contract
+npm run audio:generate # regenerates level 1's placeholder stems (python3, stdlib only)
+npm run audio:generate:level2 # same for level 2, plus its MIDI in audio-src/
 ```
 
 The e2e tests expect Playwright's Chromium to be installed
@@ -114,6 +123,37 @@ part joins the song) → repeat → with all five, the Resonance Spire opens →
 Pick up **resonance shards** (XP) for pedal-and-gear upgrades, **stage water**
 (heal), **amp charges** (BREAKDOWN / SOLO) and **spare strings/sticks/cable**
 (temporary boost). Walk into **road cases** to crack them open.
+
+## Level 2: DEAD NEON
+
+Same rules, clock, upgrades, pickups, SOLO / SIGNATURE / BREAKDOWN and the same
+goal (four rescues → full band → finale → portal). What is different:
+
+- **Free order.** The wreck is at a highway crossroads with a signal at the end
+  of every spoke; all four are open from the first second. The finale is north,
+  at the Last Chance casino.
+- **Asphalt is fast** (+22% speed), but **ghost traffic** uses it. A lane lights
+  up for one bar, then something with no driver comes through. It flattens
+  enemies too.
+- **Slot shrines**: walk up for one free spin. Cherries heal, sevens pay XP and
+  gear, bells refund SOLO and charge BREAKDOWN, skulls are an ambush. They
+  relight when the surge begins.
+- **Desert wind** leans on the band, light enemies and shots; **quicksand** slows
+  you and pulls you in.
+- **New enemies**: Lucky Chip, Twangtail, Tumblewire, Bone Roller (its face is
+  how many shots it fires), Neon Buzzard, One-Armed Bandit (its reels decide its
+  attack) and Lounge Lizard (hypes everyone near him: kill him first).
+- **New guardians**: the Loan Shark, Snake Eyes, Slim Voltage and the Wheel of
+  Misfortune, each holding a bandmate in a claw machine.
+- **New final boss, THE PIT BOSS**: the arena floor becomes a roulette table and
+  he calls the color that burns. Stand on the other one.
+
+Traffic, wind and shrines stop at the edge of the arena.
+
+A level is one `StageDef` in `src/data/stages.ts` (map, song, bosses, story and
+result text) plus a `StageLook` in `src/game/world/stageLook.ts` (art keys).
+Level-only mechanics implement `StageRules` (`src/game/systems/VegasRules.ts`).
+Best time, wins and "intro watched" are saved per level.
 
 ## The band
 
@@ -243,11 +283,14 @@ are loaded only inside the native shell.
 All music timing derives from **one master transport** (`src/audio/AudioEngine.ts`,
 math in `src/audio/transportMath.ts`, constants in `src/config/audioConfig.ts`):
 
-- 128 BPM, 4/4, E minor, 16-bar loop → beat 0.46875 s, bar 1.875 s, loop 30.000 s.
+- Each level has its own song (`SONGS`); `AudioEngine.setSong()` swaps the stems
+  and the grid between runs, never during one.
+- Level 1: 128 BPM, 4/4, E minor, 16-bar loop → beat 0.46875 s, bar 1.875 s, loop 30.000 s.
+- Level 2: 144 BPM, 4/4, E Phrygian dominant, 24-bar loop → beat 0.41667 s, bar 1.66667 s, loop 40.000 s.
 - On START RUN (a user gesture) the single `AudioContext` is created/resumed and
   the five stems are fetched + decoded. When gameplay begins, **all five
   `AudioBufferSourceNode`s start at the same `AudioContext` time** with
-  `loopStart = 0`, `loopEnd = 30`. Non-recruited members' `GainNode`s sit at 0.
+  `loopStart = 0`, `loopEnd` = the song's length. Non-recruited members' `GainNode`s sit at 0.
 - Rescuing a member calls `setStemActive(member)`: the gain is held at its
   current value until the **next bar line of the shared origin**, then ramps up
   over one bar. Sources are never restarted, so stems can't drift.
@@ -275,7 +318,7 @@ SETTINGS → STEM CHECK lets you toggle stems individually to hear the sync.
 ```
 src/
   config/        audioConfig.ts (all musical constants), gameConfig.ts (balance/pacing)
-  data/          band, attacks, enemies, upgrades, island layout, lore
+  data/          band, attacks, enemies, upgrades, stages, map layouts (island, vegas), lore
   audio/         AudioEngine (transport + mixer), transportMath, sfxBank
   state/         RunState (pure run logic), Settings (localStorage)
   input/         joystick + movement response math (pure)
@@ -287,11 +330,12 @@ src/
     world/       Terrain (collision grid + painted map), WorldBuilder (decor)
     entities/    Band (leader + companions)
     enemies/     Enemy, EnemySystem (pool + AI)
-    bosses/      Minibosses (4 guardians + siphon core), NullMaestro
+    bosses/      Minibosses + NullMaestro (level 1), VegasMinibosses + PitBoss (level 2), registry
     combat/      Weapons (kits, SOLOs, BREAKDOWN), Signatures (rewards), Combat, Projectiles
-    systems/     BeatClock, Director (spawns), Objectives, Pickups, Fx, Telegraphs
+    systems/     BeatClock, Director (spawns), Objectives, Pickups, Fx, Telegraphs, VegasRules
   ui/            Overlay (HTML menus) + SignatureOverlay (challenge UI)
 android/         Capacitor Android project (Gradle wrapper included)
+audio-src/       level 2 song as MIDI (full arrangement + one file per part)
 scripts/         placeholder audio, WAV verifier, android-*/ios-* helpers, skin capture
 tests/           Vitest unit tests
 e2e/             Playwright browser tests
@@ -324,6 +368,14 @@ Enemies, projectiles, pickups and effects are pooled.
 control, HP-threshold and damage hooks for SIGNATURE QA, freeze probes, input
 and appearance inspection, simulated Back / lifecycle) for the automated tests. `?autopilot&speed=3` lets a simple bot play
 (used to verify full-run pacing). Neither affects normal play.
+
+## Verification status (level 2)
+
+Checked on Windows with headless Chromium only: unit tests (including a walk
+from the start to every site, road case, shrine, the arena and the portal on
+both maps), browser tests, and autopilot runs of both levels without god mode.
+Level 2 has not been played on a phone yet, and its stems were checked for
+format, length, sync and headroom, not by ear.
 
 ## Verification status (mobile + character milestone)
 

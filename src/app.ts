@@ -6,6 +6,7 @@ import type Phaser from 'phaser';
 import { AudioEngine } from './audio/AudioEngine';
 import type { MemberId } from './data/band';
 import { resolveAppearance, type Appearance } from './data/skins';
+import { STAGES, type StageDef, type StageId } from './data/stages';
 import { platform } from './platform';
 import type { HapticCue } from './platform/types';
 import type { RunState } from './state/RunState';
@@ -21,6 +22,8 @@ export const App = {
   ui: null as unknown as Overlay,
   run: null as RunState | null,
   selected: 'lead' as MemberId,
+  /** Stage picked in the menu; a run keeps its own (`run.stage`). */
+  selectedStage: 'island' as StageId,
   /** ?debug enables the test hooks on window.__FP__. */
   debug: params.has('debug'),
   /** ?speed=N multiplies game time (testing only). */
@@ -42,6 +45,11 @@ export const App = {
     platform.haptic(cue);
   },
 
+  /** The stage being played, or the one picked in the menu. */
+  get stage(): StageDef {
+    return this.run?.stage ?? STAGES[this.selectedStage];
+  },
+
   /**
    * How a band member looks right now: the run's snapshotted loadout during a
    * run, otherwise the saved skin selection. The single route from a member
@@ -52,6 +60,8 @@ export const App = {
     return resolveAppearance(member, loadout[member]);
   },
 };
+
+App.selectedStage = App.store.progress.lastStage;
 
 export function applyAudioSettings(): void {
   const s = App.store.settings;

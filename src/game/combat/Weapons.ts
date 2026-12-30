@@ -11,7 +11,7 @@ import Phaser from 'phaser';
 import { BAND, type MemberId } from '../../data/band';
 import { ATTACKS, COMPANION_SPECIAL_POWER, SOLOS } from '../../data/attacks';
 import { BREAKDOWN, COMPANION } from '../../config/gameConfig';
-import { BAR_DURATION, BEAT_DURATION } from '../../config/audioConfig';
+import { BEAT_DURATION } from '../../config/audioConfig';
 import { T } from '../art/atlas';
 import { INV_RES } from '../sceneUtil';
 import { DEPTH } from '../systems/Fx';
@@ -26,8 +26,6 @@ interface Effect {
   onBeat?(b: number): void;
   end?(): void;
 }
-
-const EIGHTH = BEAT_DURATION / 2;
 
 export class Weapons {
   private effects: Effect[] = [];
@@ -68,13 +66,15 @@ export class Weapons {
   onSixteenth(i: number): void {
     for (const e of this.effects) e.onSixteenth?.(i);
     if (!this.gs.run.isRunning) return;
+    // cooldowns are authored against the 128 BPM grid; a faster song plays (and hits) faster
+    const tempo = this.gs.beat.beatDur / BEAT_DURATION;
     for (const m of this.gs.band.members) {
       if (m.frozen || m.cd > 0 || m.joinT > 0.2) continue;
       // leader on any 16th, companions on 8ths, drums on beats (or 8ths when hot)
       if (!m.isLeader && i % 2 !== 0) continue;
       if (m.id === 'drums' && i % (this.breakdownT > 0 || m.tempo >= 7 ? 2 : 4) !== 0) continue;
       const fired = this.fire(m, 1, false);
-      const base = ATTACKS[m.id].cooldown * (m.isLeader ? 1 : 1.25);
+      const base = ATTACKS[m.id].cooldown * tempo * (m.isLeader ? 1 : 1.25);
       m.cd = fired ? base : 0.05;
     }
   }
@@ -600,7 +600,7 @@ export class Weapons {
     band.formUp();
     band.lockT = 0.35;
     gs.slowMo(0.3, 0.45);
-    gs.zoomPulse(0.8, 0.3, BAR_DURATION * 2);
+    gs.zoomPulse(0.8, 0.3, gs.beat.barDur * 2);
     const surgeAt = gs.audioEngine().surge();
     gs.audio('breakdown', { volume: 0.9 });
     gs.audio('crash', { volume: 0.6 });
@@ -674,10 +674,10 @@ export class Weapons {
         gs.audio('roar', { volume: 0.6, rate: 1.5 });
         gs.fx.shake(0.016, 350);
         gs.fx.flash(gs.look('vocals').fx, 0.25, 200);
-        this.breakdownT = BREAKDOWN.durationBars * BAR_DURATION;
+        this.breakdownT = BREAKDOWN.durationBars * gs.beat.barDur;
       }],
     ];
-    for (const [step, fn] of seq) gs.combat.after(wait + step * EIGHTH, fn);
+    for (const [step, fn] of seq) gs.combat.after(wait + step * (gs.beat.beatDur / 2), fn);
     gs.shots.clearAllEnemyShots();
   }
 

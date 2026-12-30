@@ -44,7 +44,7 @@ export interface PlayerShot {
   scale: number;
 }
 
-export type EnemyShotKind = 'p_seed' | 'p_jingle' | 'p_orb' | 'p_note' | 'p_shard' | 'p_bubble';
+export type EnemyShotKind = 'p_seed' | 'p_jingle' | 'p_orb' | 'p_note' | 'p_shard' | 'p_bubble' | 'p_card' | 'p_chip' | 'p_coin';
 
 export interface EnemyShot {
   active: boolean;
@@ -298,7 +298,7 @@ export class Projectiles {
         }
       }
       s.sprite.setPosition(s.x, s.y);
-      if (s.kind === 'p_jingle' || s.kind === 'p_shard') s.sprite.rotation += dt * 10;
+      if (s.kind === 'p_jingle' || s.kind === 'p_shard' || s.kind === 'p_card' || s.kind === 'p_chip') s.sprite.rotation += dt * 10;
       const dx = s.x - L.x;
       const dy = s.y - (L.y - 14);
       const d2 = dx * dx + dy * dy;
