@@ -229,15 +229,15 @@ test.describe('movement under a resting thumb', () => {
     let j = await fp<any>(page, 'joy');
     expect(j.pointer).toBeGreaterThanOrEqual(0);
     expect(Math.hypot(j.x, j.y)).toBe(0);
-    // 3 CSS px: still inside the dead zone
-    await t.move(1, { x: origin.x + 3, y: origin.y });
+    // 4 CSS px: still inside the dead zone
+    await t.move(1, { x: origin.x + 4, y: origin.y });
     expect(Math.hypot((await fp<any>(page, 'joy')).x, (await fp<any>(page, 'joy')).y)).toBe(0);
-    // 26 CSS px of real thumb travel is already >= 90% speed
-    await t.move(1, { x: origin.x + 26, y: origin.y });
+    // 14 CSS px of real thumb travel is already >= 90% speed
+    await t.move(1, { x: origin.x + 14, y: origin.y });
     j = await fp<any>(page, 'joy');
     expect(j.x).toBeGreaterThanOrEqual(0.9);
     expect(Math.abs(j.y)).toBeLessThan(0.05);
-    expect(j.radius).toBeCloseTo(30, 5); // CSS px, independent of render scale / DPR
+    expect(j.radius).toBeCloseTo(16, 5); // CSS px, independent of render scale / DPR
     expect(pts.unit).not.toBe(1); // (the layout transform is genuinely non-trivial here)
 
     // hold perfectly still: the character keeps running, the vector never decays
@@ -268,9 +268,9 @@ test.describe('movement under a resting thumb', () => {
     expect(j.x).toBeGreaterThan(0.99);
     expect(j.pointer).toBe(owner);
 
-    // reverse with a short flick (well under the old ~84 px)
+    // reverse with a short flick (the 30 px stick needed 54 px)
     const edge = vp.width - 1;
-    await t.move(1, { x: edge - 56, y: origin.y });
+    await t.move(1, { x: edge - 30, y: origin.y });
     j = await fp<any>(page, 'joy');
     expect(j.x).toBeLessThanOrEqual(-0.9);
     await expect.poll(async () => (await fp<any>(page, 'joy')).vx, { timeout: 2_000 }).toBeLessThan(-100);
@@ -363,17 +363,17 @@ test.describe('movement under a resting thumb', () => {
     const slider = page.locator('#stick-sens');
     await expect(slider).toHaveValue('100');
     await expect(page.locator('#stick-sens-help')).toContainText('thumb');
-    await slider.fill('160');
-    expect((await page.evaluate(() => JSON.parse(localStorage.getItem('fp-breakdown.settings.v1')!))).stickSensitivity).toBeCloseTo(1.6, 5);
+    await slider.fill('130');
+    expect((await page.evaluate(() => JSON.parse(localStorage.getItem('fp-breakdown.settings.v1')!))).stickSensitivity).toBeCloseTo(1.3, 5);
     await page.reload();
     await expect(page.locator('.plate.big')).toBeVisible({ timeout: 30_000 });
     await quickRun(page, 'lead');
     const t = await Touches.on(page);
     const vp = page.viewportSize()!;
     await t.down(1, { x: 100, y: vp.height - 150 });
-    await t.move(1, { x: 116, y: vp.height - 150 }); // 16 px is ~90% at high sensitivity
+    await t.move(1, { x: 110, y: vp.height - 150 }); // 10 px is ~90% at high sensitivity
     const j = await fp<any>(page, 'joy');
-    expect(j.radius).toBeCloseTo(30 / 1.6, 4);
+    expect(j.radius).toBeCloseTo(16 / 1.3, 4);
     expect(j.x).toBeGreaterThan(0.85);
     await t.up(1);
   });

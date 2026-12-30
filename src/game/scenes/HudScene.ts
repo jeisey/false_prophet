@@ -11,7 +11,7 @@ import type { RegionId } from '../../data/map';
 import { UPGRADES, type UpgradeId } from '../../data/upgrades';
 import { formatClock } from '../../state/RunState';
 import { JOYSTICK, SIGNATURE } from '../../config/gameConfig';
-import { JoystickModel, joystickTuning } from '../../input/joystick';
+import { JoystickModel, joystickTuning, knobMagnification } from '../../input/joystick';
 import { layout, type LayoutState } from '../Layout';
 import { stageLook } from '../world/stageLook';
 import { FONT, INV_RES, img, setupScreenCamera, txt } from '../sceneUtil';
@@ -215,7 +215,10 @@ export class HudScene extends Phaser.Scene {
     const ringCss = Math.max(JOYSTICK.minVisualRadius, this.joy.tuning.followRadius * 1.3);
     const k = (ringCss / u / 70) * INV_RES;
     this.joyBase.setPosition(this.joy.originX / u, this.joy.originY / u).setScale(k);
-    this.joyKnob.setPosition(this.joy.thumbX / u, this.joy.thumbY / u).setScale(k);
+    const m = knobMagnification(ringCss, this.joy.tuning);
+    const kx = this.joy.originX + (this.joy.thumbX - this.joy.originX) * m;
+    const ky = this.joy.originY + (this.joy.thumbY - this.joy.originY) * m;
+    this.joyKnob.setPosition(kx / u, ky / u).setScale(k);
   }
 
   /** Drop the movement touch and zero the vector (release, cancel, modal, blur, resize, shutdown). */

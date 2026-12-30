@@ -37,25 +37,42 @@ export const PLAYER = {
  * Floating joystick feel. Distances are CSS pixels of real thumb travel (the
  * HUD converts pointer coordinates through the live layout transform), so the
  * stick feels the same on every screen density and render scale.
+ *
+ * The radius decides how far the thumb wanders. Because the origin trails the
+ * thumb, every turn or reversal costs travel proportional to the radius, and
+ * that travel adds up to a slow walk toward the screen edge. At 30 px a
+ * reversal took 54 px of glide; at 16 px it takes ~29 px, small enough to
+ * steer by rolling the thumb. Going much lower backfires: a thumb that relaxes
+ * 4-6 px while holding a direction would stall the character.
  */
 export const JOYSTICK = {
   /** No output inside this radius (absorbs a resting thumb's jitter). */
-  deadZone: 4,
+  deadZone: 5,
   /** Thumb travel for full speed at sensitivity 1. */
-  radius: 30,
+  radius: 16,
   /**
-   * Ease-out exponent: magnitude = 1 - (1 - t)^curve. 1.6 reaches 90% speed
-   * at ~24 px of travel (sensitivity 1) instead of the old linear ~40 px.
+   * Ease-out exponent: magnitude = 1 - (1 - t)^curve. 2 reaches 90% speed at
+   * ~13 px of travel (sensitivity 1) and stays near full when a held thumb
+   * relaxes a little.
    */
-  curve: 1.6,
+  curve: 2,
   /** The origin trails the thumb at radius × this, so reversing is short. */
   followRatio: 1,
-  /** Player-facing sensitivity (settings): divides the travel radius. */
-  sensitivityMin: 0.6,
-  sensitivityMax: 1.6,
+  /**
+   * Player-facing sensitivity (settings): divides the travel radius.
+   * 0.5 = 32 px (long, fine control), 1.3 = ~12 px (the shortest usable throw).
+   */
+  sensitivityMin: 0.5,
+  sensitivityMax: 1.3,
   sensitivityDefault: 1,
   /** On-screen ring radius never shrinks below this (CSS px) so it stays readable. */
   minVisualRadius: 44,
+  /**
+   * Full deflection draws the knob this far out (fraction of the ring radius),
+   * overlapping the rim. The ring is bigger than the real throw, so without
+   * this full speed would look half-pushed and invite the thumb to keep going.
+   */
+  knobReach: 0.68,
 };
 
 /**
