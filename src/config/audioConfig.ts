@@ -10,9 +10,10 @@
  * STEM_FILES (see AUDIO_REPLACEMENT.md). If one stem is too hot or too quiet in
  * the full-band mix, tweak its `gain` below.
  *
- * Each stage has its own song (SONGS): its own tempo, loop length and five
- * stems. The constants below describe the first song and double as the
- * defaults wherever no song is specified.
+ * SONGS holds every track: its own tempo, loop length and five stems. Each
+ * stage offers a short list of them (StageDef.songs) and the player picks one
+ * under SETTINGS > SOUNDTRACK. The constants below describe the original
+ * level 1 song and double as the defaults wherever no song is specified.
  */
 
 export type StemId = 'lead' | 'rhythm' | 'bass' | 'drums' | 'vocals';
@@ -54,12 +55,14 @@ export const STEM_FILES: Record<StemId, StemConfig> = {
   vocals: { id: 'vocals', label: 'Vocals', file: 'audio/music/fp_vocals_loop.wav', gain: 0.55 },
 };
 
-export type SongId = 'breakdown' | 'deadMansHand';
+export type SongId = 'breakdown' | 'deadMansHand' | 'nullHymn' | 'buryMeInNeon';
 
 /** One composition: a musical grid plus five sample-aligned stems. */
 export interface SongDef {
   id: SongId;
   title: string;
+  /** One line for the track picker. */
+  note: string;
   bpm: number;
   beatsPerBar: number;
   barsPerLoop: number;
@@ -67,10 +70,23 @@ export interface SongDef {
   stems: Record<StemId, StemConfig>;
 }
 
+/** The studio renders share one balance: audio-src/studio/render.py masters each stem for these gains. */
+function studioStems(prefix: string): Record<StemId, StemConfig> {
+  const file = (part: string) => `audio/music/${prefix}_${part}_loop.flac`;
+  return {
+    lead: { id: 'lead', label: 'Lead Guitar', file: file('lead_guitar'), gain: 0.5 },
+    rhythm: { id: 'rhythm', label: 'Rhythm Guitar', file: file('rhythm_guitar'), gain: 0.6 },
+    bass: { id: 'bass', label: 'Bass', file: file('bass'), gain: 0.5 },
+    drums: { id: 'drums', label: 'Drums', file: file('drums'), gain: 0.8 },
+    vocals: { id: 'vocals', label: 'Vocals', file: file('vocals'), gain: 0.6 },
+  };
+}
+
 export const SONGS: Record<SongId, SongDef> = {
   breakdown: {
     id: 'breakdown',
     title: 'BREAKDOWN',
+    note: 'The original synthesized track.',
     bpm: BPM,
     beatsPerBar: BEATS_PER_BAR,
     barsPerLoop: BARS_PER_LOOP,
@@ -81,6 +97,7 @@ export const SONGS: Record<SongId, SongDef> = {
   deadMansHand: {
     id: 'deadMansHand',
     title: "DEAD MAN'S HAND",
+    note: 'The original synthesized track.',
     bpm: 144,
     beatsPerBar: 4,
     barsPerLoop: 24,
@@ -93,8 +110,33 @@ export const SONGS: Record<SongId, SongDef> = {
       vocals: { id: 'vocals', label: 'Vocals', file: 'audio/music/dmh_vocals_loop.wav', gain: 0.6 },
     },
   },
+  // Rendered by audio-src/studio from recorded guitars, bass, drums and voices.
+  // FLAC because it is sample-exact like WAV at under half the size.
+  // 32 bars at 128 BPM = 60.000 s = 2,880,000 samples at 48 kHz
+  nullHymn: {
+    id: 'nullHymn',
+    title: 'NULL HYMN',
+    note: 'Metalcore. Palm-muted riffs, screams and a sung hook.',
+    bpm: 128,
+    beatsPerBar: 4,
+    barsPerLoop: 32,
+    key: 'E Phrygian / E minor',
+    stems: studioStems('nh'),
+  },
+  // 36 bars at 144 BPM = 60.000 s = 2,880,000 samples at 48 kHz
+  buryMeInNeon: {
+    id: 'buryMeInNeon',
+    title: 'BURY ME IN NEON',
+    note: 'Outlaw thrash. Desert twang, gallops and a sung hook.',
+    bpm: 144,
+    beatsPerBar: 4,
+    barsPerLoop: 36,
+    key: 'E Phrygian dominant',
+    stems: studioStems('bmn'),
+  },
 };
 
+/** What a bare AudioEngine plays until setSong(); each stage's own default is StageDef.songs[0]. */
 export const DEFAULT_SONG: SongDef = SONGS.breakdown;
 
 /** Seconds per beat / bar / loop of a song. */

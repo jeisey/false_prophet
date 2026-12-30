@@ -6,7 +6,8 @@ import type Phaser from 'phaser';
 import { AudioEngine } from './audio/AudioEngine';
 import type { MemberId } from './data/band';
 import { resolveAppearance, type Appearance } from './data/skins';
-import { STAGES, type StageDef, type StageId } from './data/stages';
+import type { SongDef } from './config/audioConfig';
+import { STAGES, stageSong, type StageDef, type StageId } from './data/stages';
 import { platform } from './platform';
 import type { HapticCue } from './platform/types';
 import type { RunState } from './state/RunState';
@@ -48,6 +49,11 @@ export const App = {
   /** The stage being played, or the one picked in the menu. */
   get stage(): StageDef {
     return this.run?.stage ?? STAGES[this.selectedStage];
+  },
+
+  /** The track the player chose for a stage. The single route from a stage to its music. */
+  songFor(stage: StageId): SongDef {
+    return stageSong(stage, this.store.settings.tracks[stage]);
   },
 
   /**

@@ -33,3 +33,8 @@ ios/App/App/capacitor.config.json
 ios/App/App/config.xml
 ios/App/Pods/
 ios/DerivedData/
+
+# --- Studio renders (audio-src/studio) -----------------------------------------
+# Downloaded recordings and models: see audio-src/studio/README.md.
+audio-src/studio/.sources/
+__pycache__/

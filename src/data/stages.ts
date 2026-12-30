@@ -5,7 +5,7 @@
  *
  * (`RunState.level` is the band's XP level, hence "stage" for the place.)
  */
-import { SONGS, type SongDef } from '../config/audioConfig';
+import { SONGS, type SongDef, type SongId } from '../config/audioConfig';
 import { FINAL_BOSS, PIT_BOSS, type EnemyKind, type FinalBossDef } from './enemies';
 import { ISLAND_MAP } from './island';
 import type { MapDef } from './map';
@@ -23,7 +23,12 @@ export interface StageDef {
   blurb: string;
   accentCss: string;
   map: MapDef;
-  song: SongDef;
+  /**
+   * Tracks the player can choose for this stage, the default first. They must
+   * share one tempo: fire rates and boss patterns follow the beat, so a song
+   * choice may never make a level easier or harder.
+   */
+  songs: readonly [SongDef, ...SongDef[]];
 
   /** Minutes of elapsed run time before a species can appear. */
   unlockMin: Partial<Record<EnemyKind, number>>;
@@ -70,7 +75,7 @@ export const STAGES: Record<StageId, StageDef> = {
     blurb: 'Their plane is down. The wildlife is percussion.',
     accentCss: '#ff2a2a',
     map: ISLAND_MAP,
-    song: SONGS.breakdown,
+    songs: [SONGS.nullHymn, SONGS.breakdown],
     unlockMin: { tick: 0, maraca: 0, castanet: 0.6, tambourine: 1.4, mantis: 2.2, tuba: 3.2, metronome: 4.5 },
     fodder: 'tick',
     grunt: 'maraca',
@@ -108,7 +113,7 @@ export const STAGES: Record<StageId, StageDef> = {
     blurb: 'The bus is wrecked. Doors are in eighteen minutes.',
     accentCss: '#ff3ad0',
     map: VEGAS_MAP,
-    song: SONGS.deadMansHand,
+    songs: [SONGS.buryMeInNeon, SONGS.deadMansHand],
     unlockMin: { chip: 0, scorpion: 0, tumble: 0.5, dice: 0.9, buzzard: 1.6, bandit: 2.8, lizard: 3.6 },
     fodder: 'chip',
     grunt: 'scorpion',
@@ -145,4 +150,16 @@ export const DEFAULT_STAGE: StageId = 'island';
 
 export function isStageId(v: unknown): v is StageId {
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(STAGES, v);
+}
+
+/** The song a stage plays for a saved track choice; anything it does not offer means the default. */
+export function stageSong(stage: StageId, pick?: unknown): SongDef {
+  const { songs } = STAGES[stage];
+  return songs.find((s) => s.id === pick) ?? songs[0];
+}
+
+/** One valid track per stage from whatever was saved. */
+export function sanitizeTracks(raw: unknown): Record<StageId, SongId> {
+  const saved = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<StageId, unknown>>;
+  return { island: stageSong('island', saved.island).id, vegas: stageSong('vegas', saved.vegas).id };
 }

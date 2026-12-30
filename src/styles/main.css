@@ -837,6 +837,94 @@ h2.brush {
   min-height: calc(var(--u) * 18);
 }
 
+/* soundtrack picker: one row of tracks per level */
+.tracks {
+  --tc: var(--violet);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 6);
+  margin-bottom: calc(var(--u) * 6);
+}
+
+.tracks .k {
+  font-size: calc(var(--u) * 12);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--tc);
+}
+
+.tracks .opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(var(--u) * 8);
+}
+
+.tracks .note {
+  font-size: calc(var(--u) * 13);
+  line-height: 1.35;
+  color: var(--bone-dim);
+  min-height: calc(var(--u) * 18);
+}
+
+.track-btn {
+  appearance: none;
+  min-width: 0;
+  min-height: max(44px, calc(var(--u) * 48));
+  padding: calc(var(--u) * 4) calc(var(--u) * 8);
+  border: calc(var(--u) * 2) solid #4a4250;
+  background: #100c14;
+  color: var(--bone-dim);
+  font-family: var(--ui);
+  font-weight: 700;
+  font-size: calc(var(--u) * 15);
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.track-btn[aria-checked='true'] {
+  border-color: var(--tc);
+  background: color-mix(in srgb, var(--tc) 28%, #100c14);
+  color: #fff;
+}
+
+.track-btn:focus-visible,
+.credits summary:focus-visible {
+  outline: calc(var(--u) * 3) solid var(--bone);
+  outline-offset: calc(var(--u) * 2);
+}
+
+.credits {
+  font-size: calc(var(--u) * 13);
+  line-height: 1.4;
+  color: var(--bone-dim);
+}
+
+.credits summary {
+  display: flex;
+  align-items: center;
+  min-height: max(44px, calc(var(--u) * 44));
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.credits summary::before {
+  content: '+';
+  margin-right: calc(var(--u) * 8);
+}
+
+.credits[open] summary::before {
+  content: '\2212';
+}
+
+.credits p {
+  margin: 0 0 calc(var(--u) * 8);
+}
+
+.credits b {
+  color: var(--bone);
+}
+
 /* ---------- level up: pedal cards ---------- */
 .levelup {
   justify-content: center;

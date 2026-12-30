@@ -39,6 +39,26 @@ describe('settings + progress persistence', () => {
     expect(b.progress.lastStarter).toBe('bass');
   });
 
+  it('remembers a track per level and only accepts tracks that level offers', () => {
+    const storage = new MemoryStorage();
+    const a = new Store(storage);
+    expect(a.settings.tracks).toEqual({ island: 'nullHymn', vegas: 'buryMeInNeon' });
+    expect(a.setTrack('island', 'breakdown')).toBe(true);
+    expect(a.setTrack('vegas', 'breakdown')).toBe(false);
+    a.updateSettings({ musicVolume: 0.5 }); // another setting must not reset the choice
+    expect(new Store(storage).settings.tracks).toEqual({ island: 'breakdown', vegas: 'buryMeInNeon' });
+  });
+
+  it('gives saves from before track choice, or with unknown tracks, the default tracks', () => {
+    for (const tracks of [undefined, null, 'breakdown', [], { island: 'deadMansHand', vegas: 'gone', moon: 'x' }]) {
+      const storage = new MemoryStorage();
+      storage.setItem('fp-breakdown.settings.v1', JSON.stringify({ musicVolume: 0.4, tracks }));
+      const s = new Store(storage).settings;
+      expect(s.tracks).toEqual({ island: 'nullHymn', vegas: 'buryMeInNeon' });
+      expect(s.musicVolume).toBeCloseTo(0.4);
+    }
+  });
+
   it('keeps best time, wins and intro per level, and remembers the last venue', () => {
     const storage = new MemoryStorage();
     const a = new Store(storage);

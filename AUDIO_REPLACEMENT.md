@@ -1,8 +1,14 @@
-# Replacing the placeholder soundtrack with the real FALSE PROPHET stems
+# Replacing the soundtrack with the real FALSE PROPHET stems
 
-The game ships with five **temporary** synthesized stems so the layered-soundtrack
-system can be demonstrated. Swapping in the real band recording is a file copy —
-no code changes are needed as long as the exports follow the contract below.
+Each level offers two tracks under SETTINGS → SOUNDTRACK: a studio render
+(NULL HYMN, BURY ME IN NEON; see [audio-src/studio](./audio-src/studio/README.md))
+and the original synthesized one (BREAKDOWN, DEAD MAN'S HAND). Swapping a real
+band recording in for any of them is a file copy, with no code changes, as long as
+the exports follow the contract below. The walkthrough uses BREAKDOWN; the other
+grids are in the table after it.
+
+To **add** a track instead, give it an entry in `SONGS` and list it in its level's
+`songs` in `src/data/stages.ts`. It must keep that level's tempo.
 
 ## The five files
 
@@ -36,7 +42,18 @@ mapping, same export rules, different grid:
 samples per channel**, 48 kHz, 16-bit PCM, stereo. Gains are in
 `SONGS.deadMansHand.stems`. The parts are in `audio-src/dead-mans-hand/` as MIDI
 (one file per member plus the full arrangement), ready to import into a DAW and
-re-record. The contract below is level 1's; read 144 / 24 bars / 40 s for level 2.
+re-record. The contract below is BREAKDOWN's; read 144 / 24 bars / 40 s for DEAD MAN'S HAND.
+
+### The studio tracks
+
+| Track | Files | Grid | Length |
+| ----- | ----- | ---- | ------ |
+| NULL HYMN | `nh_*_loop.flac` | 128 BPM, 32 bars | 60.000 s = 2,880,000 samples |
+| BURY ME IN NEON | `bmn_*_loop.flac` | 144 BPM, 36 bars | 60.000 s = 2,880,000 samples |
+
+Same part names and rules, but FLAC (48 kHz, 16-bit, stereo). FLAC keeps every
+sample like WAV does. Do not use MP3, AAC or Ogg: they pad the start or the end
+and the loop would drift or click.
 
 ## The export contract (all five files must match)
 
@@ -97,7 +114,7 @@ bigger as the band reunites.
 npm run audio:verify
 ```
 
-This reads every WAV header and reports sample rate, bit depth, channels,
+This reads every stem's header and reports sample rate, bit depth, channels,
 frame count and duration, and fails loudly if anything is off. The automated
 test suite (`npm test`) runs the same checks.
 

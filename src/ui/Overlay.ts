@@ -6,7 +6,8 @@
 import { App } from '../app';
 import { BAND, MEMBER_ORDER, type MemberId } from '../data/band';
 import { UPGRADES, type UpgradeId } from '../data/upgrades';
-import { STEM_IDS, type StemId } from '../config/audioConfig';
+import { STEM_IDS, type SongId, type StemId } from '../config/audioConfig';
+import { MUSIC_CREDITS } from '../data/credits';
 import { STAGES, STAGE_ORDER, isStageId, type StageId } from '../data/stages';
 import { ART } from '../game/art/atlas';
 import { MUSICIAN_FRAME } from '../game/art/characters';
@@ -87,7 +88,7 @@ export class Overlay {
   /** First meaningful gesture on the title unlocks Web Audio + starts loading stems. */
   private unlockAudio(): void {
     App.audio.initialize();
-    App.audio.setSong(App.stage.song);
+    App.audio.setSong(App.songFor(App.stage.id));
     void App.audio.load().catch(() => undefined);
   }
 
@@ -211,8 +212,9 @@ export class Overlay {
       if (id !== App.selectedStage) App.audio.playSfx('uiConfirm', { volume: 0.5, rate: 0.9 + STAGES[id].number * 0.1 });
       App.selectedStage = id;
       App.store.setLastStage(id);
-      if (App.audio.song.id !== STAGES[id].song.id) {
-        App.audio.setSong(STAGES[id].song);
+      const song = App.songFor(id);
+      if (App.audio.song.id !== song.id) {
+        App.audio.setSong(song);
         void App.audio.load().catch(() => undefined);
       }
       el.querySelectorAll('.venue').forEach((v) => v.setAttribute('aria-checked', String((v as HTMLElement).dataset.stage === id)));
@@ -404,22 +406,24 @@ export class Overlay {
   }
 
   showSettings(back: () => void, inRun: boolean): void {
-    // the stem check auditions the selected level's song
-    if (!inRun && !App.run) App.audio.setSong(App.stage.song);
+    // the stem check auditions the selected level's track
+    if (!inRun && !App.run) App.audio.setSong(App.songFor(App.stage.id));
     const el = this.screen(
       'settings dim',
       `<button class="plate small corner-btn left" data-act="back">BACK</button>
        <h1 class="brush" style="margin:calc(var(--u)*56) 0 calc(var(--u)*14)">SETTINGS</h1>
        <div class="panel">
          ${this.settingsRows()}
-         ${inRun ? '' : `<div class="row" style="margin-top:calc(var(--u)*8)"><span>STEM CHECK</span><span class="fine">${esc(App.audio.song.title)}</span></div>
+         ${inRun ? '' : `${this.trackRows()}
+         <div class="row" style="margin-top:calc(var(--u)*8)"><span>STEM CHECK</span><span class="fine stem-song"></span></div>
          <div class="stems">${STEM_IDS.map((id) => `<button class="stem-btn" data-stem="${id}" aria-pressed="false" style="--sc:${BAND[id].colorCss}">${App.audio.song.stems[id].label.replace(' Guitar', '').toUpperCase()}</button>`).join('')}</div>
-         <div class="stem-status" aria-live="polite">Stems play in sync; each toggle lands on the next bar line.</div>`}
+         <div class="stem-status" aria-live="polite"></div>
+         <details class="credits"><summary>MUSIC CREDITS</summary>${MUSIC_CREDITS.map((c) => `<p><b>${esc(c.what)}</b> ${esc(c.who)}</p>`).join('')}</details>`}
        </div>`,
     );
     this.current = 'settings';
     this.wireSettings(el);
-    if (!inRun) this.wireStemCheck(el);
+    if (!inRun) this.wireTracks(el, this.wireStemCheck(el));
     const leave = () => {
       if (!inRun && !App.run) App.audio.stopTransport();
       back();
@@ -432,10 +436,54 @@ export class Overlay {
     };
   }
 
-  /** Debug-friendly stem mixer: proves sync + bar-quantized entrances. */
-  private wireStemCheck(el: HTMLElement): void {
+  /** One track choice per level. Menu only: a run keeps the song it started with. */
+  private trackRows(): string {
+    const rows = STAGE_ORDER.map((id) => {
+      const st = STAGES[id];
+      const now = App.songFor(id);
+      const buttons = st.songs
+        .map((s) => `<button class="track-btn" role="radio" data-stage="${id}" data-song="${s.id}" aria-checked="${s.id === now.id}" title="${esc(s.note)}">${esc(s.title)}</button>`)
+        .join('');
+      return `<div class="tracks" role="radiogroup" aria-label="Track for level ${st.number}, ${esc(st.name)}" style="--tc:${st.accentCss}">
+        <span class="k">${st.number} &middot; ${esc(st.name)}</span><div class="opts">${buttons}</div><span class="note" data-note="${id}">${esc(now.note)}</span></div>`;
+    }).join('');
+    return `<div class="row" style="margin-top:calc(var(--u)*8)"><span>SOUNDTRACK</span></div>${rows}`;
+  }
+
+  private wireTracks(el: HTMLElement, songChanged: () => void): void {
+    el.querySelectorAll<HTMLElement>('.track-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        const stage = b.dataset.stage;
+        const song = b.dataset.song as SongId;
+        if (!isStageId(stage) || !App.store.setTrack(stage, song)) return;
+        App.audio.playSfx('uiClick', { volume: 0.7, rate: 1.2 });
+        App.haptic('tap');
+        el.querySelectorAll<HTMLElement>(`.track-btn[data-stage=${stage}]`).forEach((o) => o.setAttribute('aria-checked', String(o === b)));
+        (el.querySelector(`[data-note=${stage}]`) as HTMLElement).textContent = App.songFor(stage).note;
+        // the choice you just made is the one to audition, whichever level the menu has picked
+        if (App.audio.song.id !== song) {
+          App.audio.setSong(App.songFor(stage));
+          void App.audio.load().catch(() => undefined);
+          songChanged();
+        }
+      });
+    });
+  }
+
+  /**
+   * Debug-friendly stem mixer: proves sync + bar-quantized entrances.
+   * Returns a reset to call after the engine has been given another song.
+   */
+  private wireStemCheck(el: HTMLElement): () => void {
     const status = el.querySelector('.stem-status') as HTMLElement;
     const on = new Set<StemId>();
+    const reset = () => {
+      on.clear();
+      el.querySelectorAll('[data-stem]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      (el.querySelector('.stem-song') as HTMLElement).textContent = App.audio.song.title;
+      status.textContent = 'Stems play in sync; each toggle lands on the next bar line.';
+    };
+    reset();
     let raf = 0;
     const updateStatus = () => {
       if (App.audio.transportRunning && App.audio.status === 'running') {
@@ -450,10 +498,12 @@ export class Overlay {
     el.querySelectorAll('[data-stem]').forEach((b) => {
       b.addEventListener('click', async () => {
         const id = (b as HTMLElement).dataset.stem as StemId;
+        const song = App.audio.song.id;
         App.audio.initialize();
         try {
           status.textContent = 'Loading stems…';
           await App.audio.load();
+          if (App.audio.song.id !== song || this.current !== 'settings') return; // another track, or left the screen
         } catch {
           status.textContent = `Audio unavailable: ${App.audio.lastError ?? 'unknown error'}`;
           return;
@@ -468,6 +518,7 @@ export class Overlay {
         b.setAttribute('aria-pressed', String(on.has(id)));
       });
     });
+    return reset;
   }
 
   showPause(onResume: () => void, onQuit: () => void, onRestart: () => void): void {
