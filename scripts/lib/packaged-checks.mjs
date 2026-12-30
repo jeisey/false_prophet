@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { ANDROID_DIR, DIST_DIR, PACKAGED_CONFIG, PUBLIC_DIR, ROOT, bad, listFiles, ok, openZip } from './android-common.mjs';
+import { isStemFile } from '../wavInfo.mjs';
 
 const rel = (p) => relative(ROOT, p).split('\\').join('/');
 
@@ -92,10 +93,10 @@ export function verifyProject(report = new Report()) {
   report.check(!/\/@vite\/client|src="\/src\/main\.ts"/.test(html), 'index.html is the built page (no dev-server entry points)', 'index.html is the DEV page (references /src/main.ts or /@vite/client)');
 
   const musicDir = join(PUBLIC_DIR, 'audio', 'music');
-  const wavs = existsSync(musicDir) ? readdirSync(musicDir).filter((f) => f.endsWith('.wav')) : [];
-  const sourceWavs = existsSync(join(ROOT, 'public', 'audio', 'music')) ? readdirSync(join(ROOT, 'public', 'audio', 'music')).filter((f) => f.endsWith('.wav')) : [];
-  const missingWavs = sourceWavs.filter((f) => !wavs.includes(f));
-  report.check(wavs.length > 0 && missingWavs.length === 0, `audio/music: ${wavs.length} .wav stem(s) packaged`, `audio/music stems missing from assets/public: ${missingWavs.join(', ') || '(none packaged)'}`);
+  const stems = existsSync(musicDir) ? readdirSync(musicDir).filter(isStemFile) : [];
+  const sourceStems = existsSync(join(ROOT, 'public', 'audio', 'music')) ? readdirSync(join(ROOT, 'public', 'audio', 'music')).filter(isStemFile) : [];
+  const missingStems = sourceStems.filter((f) => !stems.includes(f));
+  report.check(stems.length > 0 && missingStems.length === 0, `audio/music: ${stems.length} stem(s) packaged`, `audio/music stems missing from assets/public: ${missingStems.join(', ') || '(none packaged)'}`);
 
   if (existsSync(join(DIST_DIR, 'index.html'))) {
     const stale = expectedWebFiles().filter((f) => {
@@ -197,11 +198,11 @@ export function verifyApk(apkPath, report = new Report()) {
       report.check(readFileSync(distIndex).equals(indexBytes), `${label}: index.html is byte-identical to dist/index.html`, `${label}: index.html differs from dist/index.html (APK built from stale assets)`);
     }
   }
-  const wavs = zip.names().filter((n) => /^assets\/public\/audio\/music\/[^/]+\.wav$/.test(n));
+  const stems = zip.names().filter((n) => /^assets\/public\/audio\/music\/[^/]+$/.test(n) && isStemFile(n));
   const sourceDir = join(ROOT, 'public', 'audio', 'music');
-  const expected = existsSync(sourceDir) ? readdirSync(sourceDir).filter((f) => f.endsWith('.wav')) : [];
+  const expected = existsSync(sourceDir) ? readdirSync(sourceDir).filter(isStemFile) : [];
   const wrong = expected.filter((f) => zip.size(`assets/public/audio/music/${f}`) !== statSync(join(sourceDir, f)).size);
-  report.check(wavs.length > 0 && wrong.length === 0, `${label}: ${wavs.length} audio/music .wav stem(s) present with the right size`, `${label}: audio stems missing or truncated: ${wrong.join(', ') || '(none packaged)'}`);
+  report.check(stems.length > 0 && wrong.length === 0, `${label}: ${stems.length} audio/music stem(s) present with the right size`, `${label}: audio stems missing or truncated: ${wrong.join(', ') || '(none packaged)'}`);
 
   const manifestBytes = zip.read('AndroidManifest.xml');
   if (!manifestBytes) report.fail(`${label}: AndroidManifest.xml is missing`);

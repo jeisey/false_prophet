@@ -89,6 +89,7 @@ export function installDebugHooks(): void {
       const a = App.audio;
       return {
         status: a.status,
+        song: a.song.id,
         running: a.transportRunning,
         ctxState: a.ctx?.state ?? null,
         origin: a.origin,

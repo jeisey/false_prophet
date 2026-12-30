@@ -97,6 +97,19 @@ describe('AudioEngine.setSong', () => {
     expect(engine.setStemActive('drums', true)).toBeCloseTo(engine.origin + bar * 3);
   });
 
+  it('plays every selectable song as five stems looping on its own length', async () => {
+    for (const song of Object.values(SONGS)) {
+      const { ctx, engine } = makeEngine();
+      engine.initialize();
+      engine.setSong(song);
+      await engine.load();
+      engine.startTransport(['vocals']);
+      const loops = ctx.sources.filter((s) => s.loop);
+      expect(loops, song.id).toHaveLength(5);
+      for (const s of loops) expect(s.loopEnd, song.id).toBeCloseTo((song.barsPerLoop * song.beatsPerBar * 60) / song.bpm, 9);
+    }
+  });
+
   it('drops the old song: stops it, forgets its buffers, and must load again', async () => {
     const { ctx, engine } = makeEngine();
     engine.initialize();

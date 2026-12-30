@@ -172,7 +172,7 @@ export class AudioEngine {
   }
 
   /**
-   * Choose the song for the next transport. Decoded stems are ~60 MB a song,
+   * Choose the song for the next transport. Decoded stems are 60-120 MB a song,
    * so only one song is kept: switching drops the old buffers and the next
    * load() fetches the new ones. Any running music fades out first.
    */

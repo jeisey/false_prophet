@@ -2,11 +2,11 @@
  * Lightweight persistence (localStorage): preferences + progression only.
  * Interrupted runs are intentionally NOT saved — a run is one focused session.
  */
-import { AUDIO_MIX } from '../config/audioConfig';
+import { AUDIO_MIX, type SongId } from '../config/audioConfig';
 import { JOYSTICK } from '../config/gameConfig';
 import type { MemberId } from '../data/band';
 import { DEFAULT_LOADOUT, isValidSkin, sanitizeLoadout, type Loadout, type SkinId } from '../data/skins';
-import { DEFAULT_STAGE, isStageId, type StageId } from '../data/stages';
+import { DEFAULT_STAGE, isStageId, sanitizeTracks, stageSong, type StageId } from '../data/stages';
 
 export interface Settings {
   musicVolume: number;
@@ -22,6 +22,8 @@ export interface Settings {
   stickSensitivity: number;
   /** Selected cosmetic skin per band member (validated against the skin registry). */
   skins: Loadout;
+  /** Selected track per stage (validated against the stage's song list). */
+  tracks: Record<StageId, SongId>;
 }
 
 /** Records of one stage after the first. */
@@ -70,6 +72,7 @@ export const DEFAULT_SETTINGS: Settings = {
   introAlways: false,
   stickSensitivity: JOYSTICK.sensitivityDefault,
   skins: { ...DEFAULT_LOADOUT },
+  tracks: sanitizeTracks(null),
 };
 
 export const DEFAULT_PROGRESS: Progress = {
@@ -104,7 +107,8 @@ export class Store {
 
   constructor(private storage: StorageLike | null = safeStorage()) {
     // Old saves simply lack the newer fields and pick up the defaults; saved
-    // values are validated in sanitize() (unknown skin ids fall back to Original).
+    // values are validated in sanitize() (unknown skin ids fall back to Original,
+    // unknown tracks to the stage's default).
     this.settings = { ...DEFAULT_SETTINGS, ...this.read<Partial<Settings>>(SETTINGS_KEY) };
     const p = this.read<Partial<Progress>>(PROGRESS_KEY);
     this.progress = {
@@ -159,6 +163,14 @@ export class Store {
       ? Math.max(JOYSTICK.sensitivityMin, Math.min(JOYSTICK.sensitivityMax, sens))
       : JOYSTICK.sensitivityDefault;
     s.skins = sanitizeLoadout(s.skins);
+    s.tracks = sanitizeTracks(s.tracks);
+  }
+
+  /** Choose a stage's track (ignored if that stage does not offer it). */
+  setTrack(stage: StageId, song: SongId): boolean {
+    if (stageSong(stage, song).id !== song) return false;
+    this.updateSettings({ tracks: { ...this.settings.tracks, [stage]: song } });
+    return true;
   }
 
   /** Choose a member's cosmetic skin (ignored if the id is not one of that member's skins). */

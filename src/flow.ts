@@ -4,7 +4,7 @@
  */
 import { App } from './app';
 import type { MemberId } from './data/band';
-import { STAGES, type StageId } from './data/stages';
+import type { StageId } from './data/stages';
 import type { LifecycleState } from './platform/types';
 import { RunState } from './state/RunState';
 import type { GameScene } from './game/scenes/GameScene';
@@ -45,7 +45,7 @@ export function goToMenu(): void {
 export function startRun(member: MemberId, skipIntro: boolean, stage: StageId = App.stage.id): void {
   App.audio.initialize();
   App.selectedStage = stage;
-  App.audio.setSong(STAGES[stage].song);
+  App.audio.setSong(App.songFor(stage));
   void App.audio.load().catch(() => undefined);
   App.audio.stopTransport();
   App.selected = member;

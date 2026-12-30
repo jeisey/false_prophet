@@ -8,12 +8,12 @@ import { resolve } from 'node:path';
 import { songSamples, songTiming, SONGS, STEM_IDS, STEM_SAMPLE_RATE } from '../src/config/audioConfig';
 import { ENEMIES, MINIBOSSES } from '../src/data/enemies';
 import { CELL } from '../src/data/map';
-import { DEFAULT_STAGE, isStageId, STAGES, STAGE_ORDER } from '../src/data/stages';
+import { DEFAULT_STAGE, isStageId, stageSong, STAGES, STAGE_ORDER } from '../src/data/stages';
 import type { ArtAtlas } from '../src/game/art/atlas';
 import { registerAllArt } from '../src/game/art/registerAll';
 import { Terrain } from '../src/game/world/Terrain';
 import { lookArtKeys, stageLook } from '../src/game/world/stageLook';
-import { parseWavHeader } from '../scripts/wavInfo.mjs';
+import { parseStemHeader } from '../scripts/wavInfo.mjs';
 
 const keys: string[] = [];
 registerAllArt({ add: (key: string) => void keys.push(key) } as unknown as ArtAtlas);
@@ -48,7 +48,7 @@ describe('stage registry', () => {
 
   it('shares nothing that should feel new: map, song, enemies, guardians, final boss', () => {
     const { island, vegas } = STAGES;
-    expect(vegas.song.id).not.toBe(island.song.id);
+    expect(vegas.songs.filter((s) => island.songs.includes(s))).toEqual([]);
     expect(vegas.finalBoss.name).not.toBe(island.finalBoss.name);
     const guards = (s: typeof island) => s.map.sites.map((q) => q.miniboss);
     expect(guards(vegas).filter((g) => guards(island).includes(g))).toEqual([]);
@@ -115,18 +115,58 @@ for (const id of STAGE_ORDER) {
       }
     });
 
-    it('ships five stems of exactly one loop of its song', () => {
-      const { song } = stage;
-      for (const stem of STEM_IDS) {
-        const info = parseWavHeader(readFileSync(resolve(__dirname, '..', 'public', song.stems[stem].file)));
-        expect([info.format, info.channels, info.sampleRate, info.bitsPerSample]).toEqual([1, 2, STEM_SAMPLE_RATE, 16]);
-        expect(info.frames, stem).toBe(songSamples(song));
-      }
+    for (const song of stage.songs) {
+      it(`ships five stems of exactly one loop of ${song.title}`, () => {
+        for (const stem of STEM_IDS) {
+          const { file } = song.stems[stem];
+          const info = parseStemHeader(readFileSync(resolve(__dirname, '..', 'public', file)));
+          expect([info.format, info.channels, info.sampleRate, info.bitsPerSample], file).toEqual([file.endsWith('.flac') ? 'flac' : 1, 2, STEM_SAMPLE_RATE, 16]);
+          expect(info.frames, file).toBe(songSamples(song));
+        }
+      });
+    }
+
+    it('offers only tracks with the same beat, so a track choice never changes the difficulty', () => {
+      const grids = new Set(stage.songs.map((s) => `${s.bpm}/${s.beatsPerBar}`));
+      expect(grids.size).toBe(1);
+      expect(stage.songs.length).toBeGreaterThan(1);
     });
   });
 }
 
-describe("level 2's song", () => {
+describe('track choice', () => {
+  it('defaults to the first listed song and rejects songs the stage does not offer', () => {
+    expect(stageSong('island').id).toBe('nullHymn');
+    expect(stageSong('vegas').id).toBe('buryMeInNeon');
+    expect(stageSong('island', 'breakdown')).toBe(SONGS.breakdown);
+    expect(stageSong('vegas', 'deadMansHand')).toBe(SONGS.deadMansHand);
+    for (const junk of ['deadMansHand', 'toString', '', null, 7, {}]) expect(stageSong('island', junk).id).toBe('nullHymn');
+  });
+
+  it('puts every song on exactly one stage', () => {
+    const offered = STAGE_ORDER.flatMap((id) => STAGES[id].songs.map((s) => s.id));
+    expect([...offered].sort()).toEqual(Object.keys(SONGS).sort());
+  });
+
+  it('gives the studio songs a whole number of samples per bar', () => {
+    for (const song of [SONGS.nullHymn, SONGS.buryMeInNeon]) {
+      expect(songTiming(song).loop).toBeCloseTo(60, 9);
+      expect(songSamples(song)).toBe(2_880_000);
+      expect(Number.isInteger(songSamples(song) / song.barsPerLoop)).toBe(true);
+    }
+  });
+
+  it('ships MIDI for the studio songs: one file per part plus the full arrangement', () => {
+    for (const slug of ['null-hymn', 'bury-me-in-neon'])
+      for (const part of ['', '_lead', '_rhythm', '_bass', '_drums', '_vocals']) {
+        const buf = readFileSync(resolve(__dirname, '..', `audio-src/${slug}/${slug}${part}.mid`));
+        expect(buf.toString('ascii', 0, 4), slug + part).toBe('MThd');
+        expect(buf.length).toBeGreaterThan(300);
+      }
+  });
+});
+
+describe("level 2's original song", () => {
   it('is 24 bars at 144 BPM = exactly 40 s', () => {
     const { beat, bar, loop } = songTiming(SONGS.deadMansHand);
     expect(beat).toBeCloseTo(0.416667, 5);
