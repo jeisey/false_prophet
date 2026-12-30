@@ -1,26 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { JOYSTICK, PLAYER } from '../src/config/gameConfig';
-import { JoystickModel, clampSensitivity, joystickTuning, stickMagnitude, travelForMagnitude } from '../src/input/joystick';
+import { JoystickModel, clampSensitivity, joystickTuning, knobMagnification, stickMagnitude, travelForMagnitude } from '../src/input/joystick';
 import { approachVelocity, timeToFraction } from '../src/input/movement';
 
 describe('joystick response (CSS px of thumb travel)', () => {
   const t = joystickTuning(1);
 
   it('has a small dead zone', () => {
-    expect(t.deadZone).toBeGreaterThanOrEqual(3);
-    expect(t.deadZone).toBeLessThanOrEqual(5);
+    expect(t.deadZone).toBeGreaterThanOrEqual(5);
+    expect(t.deadZone).toBeLessThanOrEqual(10);
     expect(stickMagnitude(0, t)).toBe(0);
     expect(stickMagnitude(t.deadZone, t)).toBe(0);
     expect(stickMagnitude(t.deadZone + 0.5, t)).toBeGreaterThan(0);
   });
 
-  it('reaches ~90% within 20–28 px at default sensitivity (no long slow region)', () => {
+  it('reaches ~90% within 10–15 px at default sensitivity (a thumb roll, not a swipe)', () => {
     const d90 = travelForMagnitude(0.9, t);
-    expect(d90).toBeGreaterThanOrEqual(20);
-    expect(d90).toBeLessThanOrEqual(28);
+    expect(d90).toBeGreaterThanOrEqual(10);
+    expect(d90).toBeLessThanOrEqual(15);
     expect(stickMagnitude(d90, t)).toBeCloseTo(0.9, 5);
-    // far quicker than the old linear 5..58-unit stick (90% at ~40 CSS px on a Pixel)
-    expect(stickMagnitude(15, t)).toBeGreaterThan(0.55);
+  });
+
+  it('a held thumb that relaxes a few px keeps most of its speed (the radius is not too tight)', () => {
+    expect(stickMagnitude(t.followRadius - 2, t)).toBeGreaterThan(0.95);
+    expect(stickMagnitude(t.followRadius - 4, t)).toBeGreaterThan(0.8);
+    // even the most sensitive setting must not stall the hero
+    const hi = joystickTuning(JOYSTICK.sensitivityMax);
+    expect(stickMagnitude(hi.followRadius - 4, hi)).toBeGreaterThan(0.6);
   });
 
   it('is monotonic and clamps to exactly 1', () => {
@@ -99,7 +105,46 @@ describe('floating joystick model', () => {
       j.move(x, 500);
     }
     expect(travelled).toBeLessThanOrEqual(tun.followRadius + travelForMagnitude(0.9, tun) + 1);
-    expect(travelled).toBeLessThan(60); // old stick: ~84 CSS px on a Pixel-class phone
+    expect(travelled).toBeLessThanOrEqual(30); // was 54 px with the 30 px radius
+  });
+
+  it('a 90° turn made by swiping in the new direction is short too', () => {
+    const j = new JoystickModel(joystickTuning(1));
+    j.start(200, 500);
+    j.move(320, 500); // full right
+    let travelled = 0;
+    while (Math.atan2(-j.y, j.x) < (Math.PI * 3) / 8 && travelled < 400) {
+      travelled += 1;
+      j.move(320, 500 - travelled);
+    }
+    // heading within 22.5° of straight up, at speed (was 49 px)
+    expect(travelled).toBeLessThanOrEqual(28);
+    expect(j.magnitude).toBeGreaterThan(0.9);
+  });
+
+  it('the thumb is never further from the origin than the max radius, whatever it does', () => {
+    const j = new JoystickModel(joystickTuning(1));
+    j.start(200, 500);
+    expect([j.originX, j.originY]).toEqual([200, 500]); // exactly where it landed
+    let x = 200;
+    let y = 500;
+    for (let i = 0; i < 2000; i++) {
+      x += Math.sin(i * 1.7) * 40;
+      y += Math.cos(i * 2.3) * 40;
+      j.move(x, y);
+      expect(Math.hypot(j.thumbX - j.originX, j.thumbY - j.originY)).toBeLessThanOrEqual(j.tuning.followRadius + 1e-6);
+    }
+  });
+
+  it('full deflection is drawn at the rim at every sensitivity', () => {
+    for (const s of [JOYSTICK.sensitivityMin, 1, JOYSTICK.sensitivityMax]) {
+      const t = joystickTuning(s);
+      const ring = JOYSTICK.minVisualRadius;
+      const m = knobMagnification(ring, t);
+      expect(m).toBeGreaterThanOrEqual(1);
+      expect(t.followRadius * m).toBeGreaterThanOrEqual(ring * JOYSTICK.knobReach - 1e-9);
+      expect(t.followRadius * m).toBeLessThan(ring); // never flies off the ring
+    }
   });
 
   it('never drifts or flips from sub-dead-zone jitter', () => {
@@ -129,7 +174,7 @@ describe('floating joystick model', () => {
   it('changing sensitivity mid-drag keeps direction', () => {
     const j = new JoystickModel(joystickTuning(1));
     j.start(0, 0);
-    j.move(12, 0);
+    j.move(9, 0);
     const before = j.x;
     j.setTuning(joystickTuning(JOYSTICK.sensitivityMax));
     expect(j.x).toBeGreaterThan(before);

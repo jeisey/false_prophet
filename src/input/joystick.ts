@@ -7,13 +7,14 @@
  * logical units, canvas pixels or device pixels here.
  *
  * Feel goals (see JOYSTICK in gameConfig):
- *  - a small dead zone, then an ease-out response so ~24 px of travel already
- *    gives 90% speed (no long slow region);
+ *  - a small dead zone, then an ease-out response so ~13 px of travel already
+ *    gives 90% speed (a roll of the thumb, not a swipe);
  *  - the vector depends only on where the thumb is relative to the stick
  *    origin, so a thumb held still keeps moving the character forever — it
  *    never decays, recentres itself, or chases a screen-space destination;
  *  - the origin trails the thumb at the control radius, so a reversal is a
- *    short flick instead of a trip back across the whole stick.
+ *    short flick instead of a trip back across the whole stick, and the thumb
+ *    can stay in roughly one spot.
  */
 import { JOYSTICK } from '../config/gameConfig';
 
@@ -57,6 +58,15 @@ export function travelForMagnitude(mag: number, t: JoystickTuning): number {
   const m = Math.max(0, Math.min(1, mag));
   if (m <= 0) return t.deadZone;
   return t.deadZone + (1 - Math.pow(1 - m, 1 / t.curve)) * (t.radius - t.deadZone);
+}
+
+/**
+ * How much to magnify the knob's drawn offset from the origin so that full
+ * deflection always reaches the rim of a ring of radius `ringRadius` (CSS px).
+ * Never below 1: the knob is not drawn short of the thumb. Visual only.
+ */
+export function knobMagnification(ringRadius: number, t: JoystickTuning): number {
+  return Math.max(1, (ringRadius * JOYSTICK.knobReach) / Math.max(1e-6, t.followRadius));
 }
 
 export class JoystickModel {

@@ -271,18 +271,24 @@ The floating stick's math lives in `src/input/joystick.ts` and works in **CSS
 pixels of real thumb travel** (the HUD converts pointer coordinates through the
 live layout transform, so render scale and DPR do not change the feel):
 
-- 4 px dead zone, ease-out response, full speed at 30 px, 90% at ~24 px
-  (the old stick was linear and needed ~40 px on a Pixel-class phone).
-- A thumb held still keeps its vector forever; the origin trails the thumb, so
-  a reversal is a ~54 px flick instead of ~84 px, and the screen edge never
-  cancels the direction.
+- The stick's origin is exactly where the thumb lands. 5 px dead zone, ease-out
+  response, full speed at 16 px, 90% at ~13 px: a roll of the thumb, not a swipe.
+- A thumb held still keeps its vector forever; the origin trails the thumb and
+  is never more than 16 px away, so a reversal is a ~29 px flick (54 px with the
+  earlier 30 px radius) and the screen edge never cancels the direction.
+- The radius is what makes a thumb wander: each turn costs travel proportional
+  to it, which adds up to a walk toward the edge. Below ~14 px, a held thumb
+  relaxing a few px starts to stall the character, so 16 px is the balance.
+- The ring is drawn larger than the real throw so it stays visible around the
+  thumb; the knob is magnified to meet the rim at full speed.
 - Movement owns one pointer; SOLO / BREAKDOWN take another without stealing it.
   Release, touch-cancel, lost focus, backgrounding, resize, modals and restart
   all clear held input.
 - Leader velocity uses frame-rate independent smoothing
   (`src/input/movement.ts`): ~100 ms to 90% speed, ~68 ms to stop, identical at
   30 / 60 / 120 Hz. Top speed is unchanged.
-- SETTINGS → STICK SENSITIVITY (0.6–1.6) scales the travel needed for full speed.
+- SETTINGS → STICK SENSITIVITY (0.5–1.3) scales the travel needed for full speed
+  (32 px down to ~12 px).
 
 ## Platform service
 
@@ -412,7 +418,8 @@ build, driving the app over adb + WebView DevTools:
   through menus, toggles pause in play, pauses a SIGNATURE in place;
 - HOME + relaunch: run / challenge stay frozen with audio suspended until a
   real RESUME tap; challenge time is not consumed while away;
-- real touch input: 26 CSS px of travel reads 0.95 stick deflection and holds;
+- real touch input: 26 CSS px of travel reads 0.95 stick deflection and holds
+  (measured with the earlier 30 px stick, before it was tightened to 16 px);
   a real long-press cleared DEADWEIGHT (one 18% heal, fired once);
 - settings + skins survive force-stop; the native Preferences mirror restores
   them after WebView storage is cleared;
