@@ -8,7 +8,7 @@ import { BUILDS, drawArm, drawFace, drawHairBack, drawHairFront, drawLeg, type B
 import { PAL, blob, circle, fillStroke, halftone, line, poly, shade, stroke, withAlpha, withGlow, type Ctx } from '../paint';
 import { CX, GROUND, bustPath, elbowOf, fxOf, rod, stance, type Pt, type ThemedLook } from './kit';
 
-const fx = fxOf('vocals');
+const fx = fxOf('vocals', 'blackmass');
 const ROBE = '#130a15';
 const SKIRT = '#1d0e21';
 const TABARD = '#2a1230';

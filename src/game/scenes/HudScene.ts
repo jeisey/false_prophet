@@ -381,7 +381,7 @@ export class HudScene extends Phaser.Scene {
     this.indicators.forEach((ind, i) => {
       const x = rx + i * 35;
       ind.frame.setPosition(x, top);
-      ind.pic.setPosition(x + 1, top + 1).setCrop(0, 0, 128, 152);
+      ind.pic.setPosition(x + 1, top + 1);
       ind.shade.setPosition(x, top);
       ind.q.setPosition(x + 16, top + 19);
       ind.name.setPosition(x + 16, top + 40);

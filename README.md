@@ -176,9 +176,10 @@ fires its combined signature in sequence.
 
 ## Skins
 
-Every member has **Original** plus one themed skin, all unlocked, picked with
-the SKIN buttons under the character preview (or `K`). Skins are cosmetic:
-they change costume silhouette, instrument and effect accent — never stats.
+Every member has **Original**, a themed skin of their own and a piece of the
+**WINTERSTORM** holiday set. All are unlocked and picked with the SKIN buttons
+under the character preview (or `K`). Skins are cosmetic: they change costume
+silhouette, instrument and effect accent — never stats.
 
 | Member | Skin | Look | Effect accent |
 | ------ | ---- | ---- | ------------- |
@@ -188,7 +189,20 @@ they change costume silhouette, instrument and effect accent — never stats.
 | RIOT  | **Junkyard Riot**     | scrap armor, hazard stripes, oil-drum snare, scrap cymbal, wrench sticks | cyan + amber sparks |
 | NYX   | **Black Mass Nyx**    | ceremonial robe, iron halo, censer microphone on a crozier stand | rose + pale spectral highlights |
 
-`docs/skins-comparison.png` shows all ten appearances at menu and gameplay scale.
+**WINTERSTORM** — five winter legends, one band. The set shares white fur trim,
+icicles where the metal spikes would be, settled snow and a six-point snowflake
+sigil on every costume; each member keeps their own hue as the attack accent and
+all five share one frost-white highlight.
+
+| Member | Legend | Look | Effect accent |
+| ------ | ------ | ---- | ------------- |
+| VEX   | Jack Frost          | icicle hair, ice shards through a fur mantle, wind-whipped scarf, V guitar carved from aurora ice | aurora violet + frost |
+| ASH   | Heavy-metal Santa   | ice-spiked Santa hat, frozen braided beard, sleeveless red leather, candy-cane explorer with fairy lights | ember orange + frost |
+| GRAVE | Krampus             | ridged horns, holly crown, sleigh bells, snow-loaded hide, one boot and one hoof, a fir tree strung as a bass | evergreen + frost |
+| RIOT  | The Nutcracker      | plumed shako, icicle epaulettes, wind-up key that turns with every move, rope snare, candy-cane sticks | glacier blue + frost |
+| NYX   | The Snow Queen      | ice crown and shard collar, fur stole with holly, gown freezing at the hem, snowflake microphone stand | winter rose + frost |
+
+`docs/skins-comparison.png` shows all fifteen appearances at menu and gameplay scale.
 
 - `src/data/skins.ts` holds the registry and `resolveAppearance()`, the single
   route from (member, skin) to art keys and effect colors. Skin ids are their
@@ -201,8 +215,9 @@ they change costume silhouette, instrument and effect accent — never stats.
 - Gameplay identity colors (`BAND[id].color`: HUD slots, objective signals,
   damage numbers) are kept separate from the cosmetic accent (`look.fx` /
   `look.fx2`). Hostile telegraph colors are untouched.
-- All ten appearances are painted once at boot through the atlas pipeline
-  (`src/game/art/characters.ts` + `src/game/art/skins/`); every frame shares
+- All fifteen appearances are painted once at boot through the atlas pipeline
+  (`src/game/art/characters.ts` + `src/game/art/skins/`, with the holiday set
+  and its shared fur / ice / snow kit in `skins/winterstorm/`); every frame shares
   `MUSICIAN_FRAME` (96×104, feet at the origin), so nothing is regenerated per
   frame or per menu visit.
 

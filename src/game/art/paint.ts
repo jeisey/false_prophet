@@ -98,7 +98,7 @@ export function fillStroke(ctx: Ctx, fill: string | CanvasGradient, lw = 2, stro
   }
 }
 
-export function stroke(ctx: Ctx, color: string, lw: number): void {
+export function stroke(ctx: Ctx, color: string | CanvasGradient, lw: number): void {
   ctx.strokeStyle = color;
   ctx.lineWidth = lw;
   ctx.lineJoin = 'round';

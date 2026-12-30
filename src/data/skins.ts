@@ -13,7 +13,11 @@
  */
 import { BAND, MEMBER_ORDER, type MemberId } from './band';
 
-export type SkinId = 'original' | 'ultragoth' | 'hairmetal' | 'gravedigger' | 'junkyard' | 'blackmass';
+/**
+ * 'winterstorm' is a set: the same id exists for all five members (ids are
+ * looked up per member, and art keys carry the member id, so they never clash).
+ */
+export type SkinId = 'original' | 'ultragoth' | 'hairmetal' | 'gravedigger' | 'junkyard' | 'blackmass' | 'winterstorm';
 
 export const ORIGINAL_SKIN: SkinId = 'original';
 
@@ -48,7 +52,10 @@ const original = (member: MemberId): SkinDef => ({
   fx: { primary: BAND[member].color, secondary: 0xffffff },
 });
 
-/** Every member: Original first, then the themed skin. */
+/** The WINTERSTORM set's shared highlight: every member's hits get the same frozen core. */
+const FROST = 0xbfeeff;
+
+/** Every member: Original first, then the themed skins. */
 export const SKINS: Record<MemberId, readonly SkinDef[]> = {
   lead: [
     original('lead'),
@@ -59,6 +66,14 @@ export const SKINS: Record<MemberId, readonly SkinDef[]> = {
       short: 'ULTRAGOTH',
       blurb: 'Cathedral shoulders, torn velvet, a stained-glass axe.',
       fx: { primary: 0x9a5cff, secondary: 0xd9d2ff },
+    },
+    {
+      id: 'winterstorm',
+      member: 'lead',
+      name: 'WINTERSTORM VEX',
+      short: 'WINTERSTORM',
+      blurb: 'Jack Frost with a grudge. Icicle hair, a V carved from aurora ice.',
+      fx: { primary: 0x8f86ff, secondary: FROST },
     },
   ],
   rhythm: [
@@ -71,6 +86,14 @@ export const SKINS: Record<MemberId, readonly SkinDef[]> = {
       blurb: 'Teased to the rafters. Leopard print. Zebra-stripe guitar.',
       fx: { primary: 0xff7a1f, secondary: 0xff4fb0 },
     },
+    {
+      id: 'winterstorm',
+      member: 'rhythm',
+      name: 'WINTERSTORM ASH',
+      short: 'WINTERSTORM',
+      blurb: 'Heavy-metal Santa. Frozen beard, candy-cane axe, naughty list only.',
+      fx: { primary: 0xff8a2b, secondary: FROST },
+    },
   ],
   bass: [
     original('bass'),
@@ -81,6 +104,14 @@ export const SKINS: Record<MemberId, readonly SkinDef[]> = {
       short: 'GRAVEDIGGER',
       blurb: 'Undertaker’s hat, grave dirt, and a shovel with four strings.',
       fx: { primary: 0x8dff3a, secondary: 0xa8ffd8 },
+    },
+    {
+      id: 'winterstorm',
+      member: 'bass',
+      name: 'WINTERSTORM GRAVE',
+      short: 'WINTERSTORM',
+      blurb: 'Krampus on low end. Horns, sleigh bells, and a whole fir tree with four strings.',
+      fx: { primary: 0x4dff6e, secondary: FROST },
     },
   ],
   drums: [
@@ -93,6 +124,14 @@ export const SKINS: Record<MemberId, readonly SkinDef[]> = {
       blurb: 'Scrap armor, hazard stripes, oil-drum snare, wrench sticks.',
       fx: { primary: 0x2fe6ff, secondary: 0xffb02a },
     },
+    {
+      id: 'winterstorm',
+      member: 'drums',
+      name: 'WINTERSTORM RIOT',
+      short: 'WINTERSTORM',
+      blurb: 'A nutcracker, wound too tight. Tall shako, icicle epaulettes, candy-cane sticks.',
+      fx: { primary: 0x3fc4ff, secondary: FROST },
+    },
   ],
   vocals: [
     original('vocals'),
@@ -103,6 +142,14 @@ export const SKINS: Record<MemberId, readonly SkinDef[]> = {
       short: 'BLACK MASS',
       blurb: 'Ceremonial black, an iron halo, a censer for a microphone.',
       fx: { primary: 0xff5ccf, secondary: 0xf2e6ff },
+    },
+    {
+      id: 'winterstorm',
+      member: 'vocals',
+      name: 'WINTERSTORM NYX',
+      short: 'WINTERSTORM',
+      blurb: 'The Snow Queen. A crown of ice, a gown that freezes at the hem.',
+      fx: { primary: 0xff6db0, secondary: FROST },
     },
   ],
 };
@@ -174,7 +221,7 @@ export interface Appearance {
 
 const cache = new Map<string, Appearance>();
 
-/** The single appearance resolver. Results are cached (10 entries at most). */
+/** The single appearance resolver. Results are cached (one entry per member + skin). */
 export function resolveAppearance(member: MemberId, skin: SkinId = 'original'): Appearance {
   const id: SkinId = isValidSkin(member, skin) ? skin : 'original';
   const k = `${member}/${id}`;

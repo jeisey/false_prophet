@@ -8,7 +8,7 @@ import { BUILDS, drawArm, drawFace, drawHairBack, drawLeg, type Build, type Pose
 import { PAL, blob, circle, distress, ellipse, fillStroke, halftone, line, linGrad, poly, shade, stroke, withAlpha, withGlow, type Ctx } from '../paint';
 import { CX, bustPath, dashes, fxOf, hand, outside, stance, stud, type Pt, type ThemedLook } from './kit';
 
-const fx = fxOf('bass');
+const fx = fxOf('bass', 'gravedigger');
 const COAT = '#302d21';
 const COAT_DK = '#1c1b14';
 const CAPE = '#3f3b2b';

@@ -23,10 +23,11 @@ class MemoryStorage implements StorageLike {
 const THEMED: Record<string, SkinId> = { lead: 'ultragoth', rhythm: 'hairmetal', bass: 'gravedigger', drums: 'junkyard', vocals: 'blackmass' };
 
 describe('skin registry', () => {
-  it('every member has Original plus exactly one themed skin', () => {
+  it('every member has Original, their own themed skin and the WINTERSTORM set', () => {
     for (const m of MEMBER_ORDER) {
-      expect(SKINS[m].map((s) => s.id)).toEqual(['original', THEMED[m]]);
+      expect(SKINS[m].map((s) => s.id)).toEqual(['original', THEMED[m], 'winterstorm']);
       for (const s of SKINS[m]) expect(s.member).toBe(m);
+      expect(SKINS[m][2].name).toBe(`WINTERSTORM ${BAND[m].name}`);
     }
     expect(SKINS.lead[1].name).toBe('ULTRAGOTH VEX');
     expect(SKINS.rhythm[1].name).toBe('HAIRMETAL ASH');
@@ -38,6 +39,15 @@ describe('skin registry', () => {
   it('skin ids are a separate namespace from member / stem ids', () => {
     const skinIds = new Set(MEMBER_ORDER.flatMap((m) => SKINS[m].map((s) => s.id as string)));
     for (const id of [...MEMBER_ORDER, ...STEM_IDS]) expect(skinIds.has(id)).toBe(false);
+  });
+
+  it('WINTERSTORM is one set: five distinct hues, one shared frozen highlight', () => {
+    const fx = MEMBER_ORDER.map((m) => resolveAppearance(m, 'winterstorm'));
+    expect(new Set(fx.map((a) => a.fx2)).size).toBe(1);
+    expect(new Set(fx.map((a) => a.fx)).size).toBe(5);
+    // same id for everyone, but never the same art
+    expect(new Set(fx.map((a) => a.spritePrefix)).size).toBe(5);
+    expect(fx.map((a) => a.portrait)).toEqual(MEMBER_ORDER.map((m) => `portrait_${m}_winterstorm`));
   });
 
   it('a skin only belongs to its own member', () => {
@@ -66,8 +76,8 @@ describe('appearance resolver', () => {
       keys.add(a.portrait);
       keys.add(a.solo);
     }
-    expect(allAppearances()).toHaveLength(10);
-    expect(keys.size).toBe(10 * (LOOK_FRAMES.length + 3));
+    expect(allAppearances()).toHaveLength(15);
+    expect(keys.size).toBe(15 * (LOOK_FRAMES.length + 3));
     expect(resolveAppearance('bass', 'gravedigger').sprite('atk')).toBe('m_bass_gravedigger_atk');
     expect(artStem('vocals', 'blackmass')).toBe('vocals_blackmass');
   });
@@ -77,7 +87,7 @@ describe('appearance resolver', () => {
     expect(resolveAppearance('drums', 'bogus' as SkinId).portrait).toBe('portrait_drums');
   });
 
-  it('is cached: resolving never allocates past ten appearances', () => {
+  it('is cached: resolving never allocates past one appearance per member + skin', () => {
     for (let i = 0; i < 50; i++) for (const m of MEMBER_ORDER) for (const s of SKINS[m]) expect(resolveAppearance(m, s.id)).toBe(resolveAppearance(m, s.id));
   });
 
@@ -104,9 +114,11 @@ describe('skins are cosmetic only', () => {
     expect(JSON.stringify(SOLOS)).toBe(solos);
   });
 
-  it('a run with every themed skin has identical stats to an all-Original run', () => {
+  const WINTER = Object.fromEntries(MEMBER_ORDER.map((m) => [m, 'winterstorm']));
+  it.each([['themed', THEMED], ['winterstorm', WINTER]])('a run with every %s skin has identical stats to an all-Original run', (_name, loadout) => {
     const plain = new RunState('bass');
-    const fancy = new RunState('bass', THEMED as any);
+    const fancy = new RunState('bass', loadout as any);
+    expect(fancy.loadout).toEqual(loadout);
     expect(fancy.maxHp).toBe(plain.maxHp);
     expect(fancy.hp).toBe(plain.hp);
     expect(fancy.mods).toEqual(plain.mods);

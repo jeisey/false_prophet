@@ -2,7 +2,7 @@
  * DEV ONLY — character-skin contact sheet (see tools/skin-sheet.html).
  *
  * Paints every appearance through the real pipeline (ArtAtlas +
- * registerCharacterArt + build) and lays Original beside Themed for each
+ * registerCharacterArt + build) and lays every skin side by side for each
  * member: three frames at menu scale, all frames at gameplay scale (plus the
  * same row mirrored), the captive pose, the portrait (full size and at the two
  * HUD sizes) and the SOLO emblem. Also produces a clipping report that
@@ -175,7 +175,8 @@ function panel(ctx: CanvasRenderingContext2D, atlas: ArtAtlas, look: Appearance,
 
 function draw(atlas: ArtAtlas): void {
   const canvas = document.getElementById('sheet') as HTMLCanvasElement;
-  const W = PANEL_W * 2 + PAD;
+  const cols = Math.max(...MEMBER_ORDER.map((m) => SKINS[m].length));
+  const W = (PANEL_W + PAD / 2) * cols + PAD / 2;
   const H = (PANEL_H + PAD) * MEMBER_ORDER.length + PAD;
   const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
   canvas.width = W * dpr;

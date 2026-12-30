@@ -5,7 +5,7 @@
  */
 import type { MemberId } from '../../data/band';
 import { BAND, MEMBER_ORDER } from '../../data/band';
-import { SKINS, artStem, type SkinId } from '../../data/skins';
+import { SKINS, artStem, skinDef, type SkinId } from '../../data/skins';
 import type { ArtAtlas } from './atlas';
 import {
   PAL,
@@ -29,7 +29,7 @@ import {
 // NOTE: circular import (the themed painters reuse the rig helpers exported
 // below). It is safe because neither side touches the other at module
 // evaluation time, only inside paint callbacks.
-import { THEMED, paintThemedPortrait } from './skins';
+import { paintThemedPortrait, themedLook } from './skins';
 
 /**
  * One frame cell shared by EVERY appearance (all members, all skins, all
@@ -534,12 +534,13 @@ function drawTorso(ctx: Ctx, id: MemberId, cx: number, b: Build, sy: number, hy:
 
 /**
  * Paint one sprite frame into a MUSICIAN_FRAME cell. `look` is the cosmetic
- * skin; anything that is not this member's themed skin paints the Original.
+ * skin; anything that is not one of this member's themed skins paints the Original.
  */
 export function paintMusician(ctx: Ctx, id: MemberId, pose: Pose, look: SkinId = 'original'): void {
   ctx.save();
   ctx.translate(RIG_DX, RIG_DY);
-  if (look !== 'original' && THEMED[id].skin === look) THEMED[id].sprite(ctx, pose);
+  const themed = themedLook(id, look);
+  if (themed) themed.sprite(ctx, pose);
   else paintOriginalMusician(ctx, id, pose);
   ctx.restore();
 }
@@ -699,8 +700,9 @@ function paintOriginalMusician(ctx: Ctx, id: MemberId, pose: Pose): void {
 // ---------------------------------------------------------------- portrait
 
 export function paintPortrait(ctx: Ctx, id: MemberId, w: number, h: number, withBg = true, look: SkinId = 'original'): void {
-  if (look !== 'original' && THEMED[id].skin === look) {
-    paintThemedPortrait(ctx, THEMED[id], w, h, withBg);
+  const themed = themedLook(id, look);
+  if (themed) {
+    paintThemedPortrait(ctx, themed, w, h, withBg);
     return;
   }
   const b = BUILDS[id];
@@ -800,8 +802,7 @@ export function paintPortrait(ctx: Ctx, id: MemberId, w: number, h: number, with
 
 /** Circular emblem for the SOLO button: portrait in a ring. */
 export function paintSoloEmblem(ctx: Ctx, id: MemberId, size: number, look: SkinId = 'original'): void {
-  const themed = look !== 'original' && THEMED[id].skin === look;
-  const g = themed ? numToHex(SKINS[id][1].fx.primary) : col(id);
+  const g = numToHex(skinDef(id, look).fx.primary);
   const r = size / 2;
   ctx.save();
   circle(ctx, r, r, r - 6);
